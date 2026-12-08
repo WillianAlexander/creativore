@@ -1,0 +1,44 @@
+{
+  "$comment": "Committed defaults. Machine-specific values go in engine.local.json (git-ignored) or REEL_* environment variables. Relative paths resolve against this file's folder.",
+  "version": 1,
+  "lemo": {
+    "path": "../lemo-opuscar",
+    "expectedCommit": "439b98a",
+    "python": "auto"
+  },
+  "tools": {
+    "node": "auto",
+    "ffmpeg": "ffmpeg",
+    "ffprobe": "ffprobe",
+    "python": "auto"
+  },
+  "requirements": {
+    "node": ">=22",
+    "ffmpeg": ">=7",
+    "python": ">=3.11 <3.14"
+  },
+  "paths": {
+    "projects": "projects",
+    "templates": "templates",
+    "themes": "themes",
+    "build": "build",
+    "out": "out",
+    "cache": "build/.cache"
+  },
+  "render": {
+    "renderer": "lemo",
+    "workers": "auto",
+    "fps": 24,
+    "size": "1920x1080",
+    "preferCanvas2d": true
+  },
+  "voice": {
+    "defaultProvider": "kokoro",
+    "fallbackProvider": "edge",
+    "whisperModel": "small"
+  },
+  "process": {
+    "defaultTimeoutMs": 600000,
+    "maxOutputBytes": 4194304
+  }
+}
