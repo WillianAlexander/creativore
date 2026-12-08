@@ -10,6 +10,7 @@ import { formatIssues } from '../contracts/format.js';
 import { LemoRenderer } from '../render/lemo.js';
 import { projectDirFor, stageProject } from '../stage/stage-project.js';
 import { TemplateRegistry } from '../templates/registry.js';
+import { runVoice } from '../voice/pipeline.js';
 import { EngineError } from '../shared/errors.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
 
@@ -20,9 +21,11 @@ usage:
   reel validate <project-dir|project-id> [--json] [--templates <dir>] [--config <file>]
                                                          validate project.json + scenes.json and every cross-reference
   reel templates [--json] [--templates <dir>]             list registered templates
-  reel stage <project> [--out <dir>] [--templates <dir>] [--json]
+  reel voice <project> [--provider kokoro|edge|file] [--no-asr] [--force] [--json]
+                                                         narration audio, speech check, voice timeline and SRT
+  reel stage <project> [--out <dir>] [--templates <dir>] [--timing auto|voice|estimate] [--json]
                                                          validate, resolve and write a runnable stage folder (no render)
-  reel preview <project> --at <t,t,…> [--out <dir>] [--templates <dir>] [--json]
+  reel preview <project> --at <t,t,…> [--out <dir>] [--templates <dir>] [--timing auto|voice|estimate] [--json]
                                                          stage, then render stills + events + reading check with Lemo
   reel --version
   reel --help
@@ -96,9 +99,35 @@ async function main(argv: string[]): Promise<number> {
       else process.stdout.write(list.map(t => `${t.valid ? '  ' : '! '}${t.id.padEnd(26)} ${t.version.padEnd(8)} ${t.kind.padEnd(9)} api ${t.api}  ${t.title}`).join('\n') + '\n');
       return reg.issues.some(i => i.severity === 'error') ? 1 : 0;
     }
+    case 'voice': {
+      const configArg = takeValue(args, '--config');
+      const provider = takeValue(args, '--provider');
+      const noAsr = takeFlag(args, '--no-asr');
+      const force = takeFlag(args, '--force');
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', 'voice needs a project folder or id');
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      if (provider && !['kokoro', 'edge', 'file'].includes(provider)) throw new EngineError('USAGE', '--provider must be kokoro, edge or file');
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      const res = await runVoice(cfg, projectDirFor(cfg, target), { ...(provider ? { provider: provider as 'kokoro' | 'edge' | 'file' } : {}), noAsr, force });
+      const summary = { ok: res.ok, project: res.project ?? null, voiceDir: res.voiceDir ?? null, srt: res.srt ?? null, stats: res.stats ?? null,
+        lines: res.manifest?.lines.map(l => ({ id: l.id, provider: l.provider, voice: l.voice, duration: l.duration, cached: l.cached, asr: l.asr })) ?? [], issues: res.issues };
+      if (json) process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
+      else {
+        const out = [`${res.ok ? 'VOICED' : 'VOICE FAILED'} ${res.project ?? ''}${res.voiceDir ? ` → ${res.voiceDir}` : ''}`];
+        if (res.stats) out.push(`${res.stats.lines} lines (${res.stats.synthesised} new, ${res.stats.cached} cached) · speech ${res.stats.speech} s · film ${res.stats.dur} s · ${JSON.stringify(res.stats.providers)}`);
+        for (const l of summary.lines) out.push(`  ${l.id.padEnd(10)} ${String(l.duration).padStart(7)} s  ${l.provider}/${l.voice}  asr ${l.asr?.status ?? '-'}${l.asr?.score !== undefined ? ` ${l.asr.score}` : ''}`);
+        if (res.srt) out.push(`srt: ${res.srt}`);
+        if (res.issues.length) out.push('', formatIssues(res.issues));
+        process.stdout.write(out.join('\n') + '\n');
+      }
+      return res.ok ? 0 : 1;
+    }
     case 'stage':
     case 'preview': {
       const configArg = takeValue(args, '--config');
+      const timing = takeValue(args, '--timing');
+      if (timing && !['auto', 'voice', 'estimate'].includes(timing)) throw new EngineError('USAGE', '--timing must be auto, voice or estimate');
       const extra = takeValue(args, '--templates');
       const out = takeValue(args, '--out');
       const at = cmd === 'preview' ? takeValue(args, '--at') : undefined;
@@ -109,7 +138,7 @@ async function main(argv: string[]): Promise<number> {
       const times = at ? at.split(',').map(Number) : [];
       if (times.some(t => !Number.isFinite(t) || t < 0)) throw new EngineError('USAGE', '--at takes non-negative seconds separated by commas');
       const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
-      const st = await stageProject(cfg, target, { templateRoots: extra ? [path.resolve(extra)] : [], ...(cmd === 'stage' && out ? { out } : {}) });
+      const st = await stageProject(cfg, target, { templateRoots: extra ? [path.resolve(extra)] : [], ...(cmd === 'stage' && out ? { out } : {}), ...(timing ? { timing: timing as 'auto' | 'voice' | 'estimate' } : {}) });
       const summary: Record<string, unknown> = {
         ok: st.resolve.ok,
         project: st.resolve.project?.id ?? null,
@@ -144,7 +173,7 @@ async function main(argv: string[]): Promise<number> {
       return st.resolve.ok && (!rc || rc.ok) ? 0 : 1;
     }
     default:
-      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, stage, preview; see reel --help');
+      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, voice, stage, preview; see reel --help');
   }
 }
 

@@ -1,0 +1,46 @@
+// Minimal RIFF/WAVE header reader: sample rate, channels, bit depth and exact duration from the data chunk.
+import fs from 'node:fs';
+
+export interface WavInfo {
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+  format: number;
+  dataBytes: number;
+  duration: number;
+}
+
+export function readWavInfo(file: string): WavInfo {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(12);
+    fs.readSync(fd, head, 0, 12, 0);
+    if (head.toString('ascii', 0, 4) !== 'RIFF' || head.toString('ascii', 8, 12) !== 'WAVE') throw new Error(`${file} is not a RIFF/WAVE file`);
+    const size = fs.fstatSync(fd).size;
+    let pos = 12;
+    let fmt: Omit<WavInfo, 'dataBytes' | 'duration'> | null = null;
+    const chunk = Buffer.alloc(8);
+    while (pos + 8 <= size) {
+      fs.readSync(fd, chunk, 0, 8, pos);
+      const id = chunk.toString('ascii', 0, 4);
+      let len = chunk.readUInt32LE(4);
+      if (id === 'fmt ') {
+        const b = Buffer.alloc(Math.min(len, 40));
+        fs.readSync(fd, b, 0, b.length, pos + 8);
+        let format = b.readUInt16LE(0);
+        if (format === 0xfffe && b.length >= 26) format = b.readUInt16LE(24); // WAVE_FORMAT_EXTENSIBLE: sub-format
+        fmt = { format, channels: b.readUInt16LE(2), sampleRate: b.readUInt32LE(4), bitsPerSample: b.readUInt16LE(14) };
+      } else if (id === 'data') {
+        if (!fmt) throw new Error(`${file}: data chunk before fmt chunk`);
+        // streamed WAVs may declare 0xFFFFFFFF; trust the file size then
+        if (len === 0xffffffff || pos + 8 + len > size) len = size - pos - 8;
+        const frameBytes = (fmt.bitsPerSample / 8) * fmt.channels;
+        return { ...fmt, dataBytes: len, duration: frameBytes > 0 ? len / frameBytes / fmt.sampleRate : 0 };
+      }
+      pos += 8 + len + (len % 2);
+    }
+    throw new Error(`${file}: no data chunk`);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
