@@ -30,7 +30,8 @@ test('engine.local.json and REEL_* env override the defaults, in that order', ()
   const f = tmpConfig(() => {}, { tools: { ffmpeg: 'C:/ffmpeg/bin/ffmpeg.exe' }, lemo: { path: '/opt/lemo' } });
   try {
     const cfg = loadConfig(f, { REEL_LIB: '/srv/lemo' });
-    assert.equal(cfg.tools.ffmpeg, 'C:/ffmpeg/bin/ffmpeg.exe');
+    // tool values with a path separator are paths, resolved against the config folder
+    assert.equal(cfg.tools.ffmpeg, path.resolve(path.dirname(f), 'C:/ffmpeg/bin/ffmpeg.exe'));
     // paths resolve against the config file's folder (on Windows a drive-less absolute path takes that folder's drive)
     assert.equal(cfg.lemo.path, path.resolve(path.dirname(f), '/srv/lemo'));
     assert.equal(cfg.sources.length, 3);
@@ -53,5 +54,23 @@ test('rejects invalid values with CONFIG_INVALID', () => {
     } finally {
       fs.rmSync(path.dirname(f), { recursive: true, force: true });
     }
+  }
+});
+
+test('engine.local.json per-OS sections override the common keys for this platform only', () => {
+  const other = process.platform === 'win32' ? 'linux' : 'win32';
+  const f = tmpConfig(() => {}, { tools: { ffmpeg: 'ffmpeg-common' }, [process.platform]: { tools: { ffmpeg: 'tools/mine/ffmpeg' } }, [other]: { tools: { ffmpeg: 'tools/other/ffmpeg' } } });
+  try {
+    const cfg = loadConfig(f, {});
+    assert.equal(cfg.tools.ffmpeg, path.resolve(path.dirname(f), 'tools/mine/ffmpeg'));
+    assert.ok(cfg.sources[1]!.endsWith(`#${process.platform}`));
+    const g = tmpConfig(() => {}, { tools: { ffmpeg: 'ffmpeg-common' } });
+    try {
+      assert.equal(loadConfig(g, {}).tools.ffmpeg, 'ffmpeg-common', 'bare names stay names (PATH lookup)');
+    } finally {
+      fs.rmSync(path.dirname(g), { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(path.dirname(f), { recursive: true, force: true });
   }
 });

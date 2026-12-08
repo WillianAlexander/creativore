@@ -4,34 +4,142 @@
   "title": "Reel Engine timeline (reel.timeline/v1) — engine-generated",
   "description": "Absolute times (seconds) of sections and narration lines, plus subtitle cues. Produced by the engine: 'estimate' (from text length, phase 2) or 'voice' (from synthesised audio, phase 3).",
   "type": "object",
-  "required": ["contract", "project", "source", "dur", "sections", "lines", "subtitles"],
+  "required": [
+    "contract",
+    "project",
+    "source",
+    "dur",
+    "sections",
+    "lines",
+    "subtitles"
+  ],
   "additionalProperties": false,
   "properties": {
-    "contract": { "const": "reel.timeline/v1" },
-    "project": { "$ref": "common.schema.json#/$defs/slug" },
-    "source": { "enum": ["estimate", "voice"] },
-    "dur": { "type": "number", "exclusiveMinimum": 0 },
+    "contract": {
+      "const": "reel.timeline/v1"
+    },
+    "project": {
+      "$ref": "common.schema.json#/$defs/slug"
+    },
+    "source": {
+      "enum": [
+        "estimate",
+        "voice"
+      ]
+    },
+    "dur": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
     "sections": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "t0", "t1"],
+        "required": [
+          "id",
+          "t0",
+          "t1"
+        ],
         "additionalProperties": false,
-        "properties": { "id": { "$ref": "common.schema.json#/$defs/slug" }, "t0": { "type": "number", "minimum": 0 }, "t1": { "type": "number", "minimum": 0 } }
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/slug"
+          },
+          "t0": {
+            "type": "number",
+            "minimum": 0
+          },
+          "t1": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
       }
     },
     "lines": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "section", "t0", "t1", "text"],
+        "required": [
+          "id",
+          "section",
+          "t0",
+          "t1",
+          "text"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "$ref": "common.schema.json#/$defs/lineId" },
-          "section": { "$ref": "common.schema.json#/$defs/slug" },
-          "t0": { "type": "number", "minimum": 0 },
-          "t1": { "type": "number", "minimum": 0 },
-          "text": { "type": "string" }
+          "id": {
+            "$ref": "common.schema.json#/$defs/lineId"
+          },
+          "section": {
+            "$ref": "common.schema.json#/$defs/slug"
+          },
+          "t0": {
+            "type": "number",
+            "minimum": 0
+          },
+          "t1": {
+            "type": "number",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          },
+          "words": {
+            "description": "Script words with absolute times (voice timelines).",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "w",
+                "t0",
+                "t1"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "w": {
+                  "type": "string"
+                },
+                "t0": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "t1": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "source": {
+                  "enum": [
+                    "asr",
+                    "interpolated"
+                  ]
+                }
+              }
+            }
+          },
+          "audio": {
+            "description": "Narration audio placed at t0 (voice timelines).",
+            "type": "object",
+            "required": [
+              "file",
+              "sha256",
+              "duration"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "file": {
+                "$ref": "common.schema.json#/$defs/relativePath"
+              },
+              "sha256": {
+                "$ref": "common.schema.json#/$defs/sha256"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
         }
       }
     },
@@ -39,13 +147,43 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["t0", "t1", "text"],
+        "required": [
+          "t0",
+          "t1",
+          "text"
+        ],
         "additionalProperties": false,
         "properties": {
-          "t0": { "type": "number", "minimum": 0 },
-          "t1": { "type": "number", "minimum": 0 },
-          "text": { "type": "string" },
-          "line": { "$ref": "common.schema.json#/$defs/lineId" }
+          "t0": {
+            "type": "number",
+            "minimum": 0
+          },
+          "t1": {
+            "type": "number",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          },
+          "line": {
+            "$ref": "common.schema.json#/$defs/lineId"
+          }
+        }
+      }
+    },
+    "inputs": {
+      "description": "Hash of the project inputs this timeline was built from (narration, sections, timing, voice settings); a mismatch means the timeline is stale.",
+      "type": "object",
+      "required": [
+        "narration"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "narration": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "voice": {
+          "$ref": "common.schema.json#/$defs/sha256"
         }
       }
     }

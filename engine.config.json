@@ -15,7 +15,7 @@
   "requirements": {
     "node": ">=22",
     "ffmpeg": ">=7",
-    "python": ">=3.11 <3.14"
+    "python": ">=3.11 <3.15"
   },
   "paths": {
     "projects": "projects",
@@ -35,7 +35,11 @@
   "voice": {
     "defaultProvider": "kokoro",
     "fallbackProvider": "edge",
-    "whisperModel": "small"
+    "whisperModel": "small",
+    "defaultVoices": {
+      "kokoro": { "es": "em_alex", "en": "af_bella" },
+      "edge": { "es": "es-ES-AlvaroNeural", "en": "en-US-AndrewNeural" }
+    }
   },
   "process": {
     "defaultTimeoutMs": 600000,

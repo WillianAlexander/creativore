@@ -163,8 +163,36 @@ export interface Timeline {
   source: 'estimate' | 'voice';
   dur: number;
   sections: Array<{ id: string; t0: number; t1: number }>;
-  lines: Array<{ id: string; section: string; t0: number; t1: number; text: string }>;
+  lines: Array<{
+    id: string; section: string; t0: number; t1: number; text: string;
+    words?: Array<{ w: string; t0: number; t1: number; source?: 'asr' | 'interpolated' }>;
+    audio?: { file: string; sha256: string; duration: number };
+  }>;
   subtitles: Array<{ t0: number; t1: number; text: string; line?: string }>;
+  inputs?: { narration: string; voice?: string };
+}
+
+export interface VoiceLine {
+  id: string;
+  provider: 'kokoro' | 'edge' | 'file';
+  voice: string;
+  fallbackFrom?: 'kokoro' | 'edge' | 'file';
+  key: string;
+  file: string;
+  sha256: string;
+  duration: number;
+  sampleRate: number;
+  spoken: string;
+  cached?: boolean;
+  asr?: { status: 'ok' | 'mismatch' | 'skipped'; heard?: string; score?: number };
+}
+
+export interface VoiceManifest {
+  contract: 'reel.voice/v1';
+  project: string;
+  inputs: { narration: string; voice: string };
+  lines: VoiceLine[];
+  asr?: { enabled: boolean; model?: string; language?: string; policy?: 'fail' | 'warn' | 'off'; mismatches?: number };
 }
 
 export interface ResolvedScene {

@@ -5,4 +5,5 @@ out/
 engine.local.json
 .venv-lemo-win/
 .venv-lemo-linux/
+.tools/
 *.log

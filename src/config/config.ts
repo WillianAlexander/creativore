@@ -12,7 +12,13 @@ export interface EngineConfig {
   requirements: { node: string; ffmpeg: string; python: string };
   paths: { projects: string; templates: string; themes: string; build: string; out: string; cache: string };
   render: { renderer: string; workers: number | 'auto'; fps: number; size: string; preferCanvas2d: boolean };
-  voice: { defaultProvider: 'kokoro' | 'edge'; fallbackProvider: 'kokoro' | 'edge' | null; whisperModel: string };
+  voice: {
+    defaultProvider: 'kokoro' | 'edge';
+    fallbackProvider: 'kokoro' | 'edge' | null;
+    whisperModel: string;
+    /** Default voice per provider and language prefix ("es", "en"…), used when a project names no voice for that provider. */
+    defaultVoices: Record<string, Record<string, string>>;
+  };
   process: { defaultTimeoutMs: number; maxOutputBytes: number };
   /** Files that contributed to this config, in merge order. */
   sources: string[];
@@ -99,8 +105,13 @@ export function loadConfig(configFile: string, env: NodeJS.ProcessEnv = process.
   const sources = [configFile];
   const local = path.join(root, 'engine.local.json');
   if (fs.existsSync(local)) {
-    merged = deepMerge(merged, readJson(local));
-    sources.push(local);
+    // One working copy can be shared by Windows and WSL: keys "win32", "linux", "darwin" hold per-OS overrides.
+    const all = readJson(local);
+    const perOs = all[process.platform];
+    const { win32: _w, linux: _l, darwin: _d, ...common } = all;
+    merged = deepMerge(merged, common);
+    if (isObject(perOs)) merged = deepMerge(merged, perOs);
+    sources.push(isObject(perOs) ? `${local}#${process.platform}` : local);
   }
   for (const [name, keys] of ENV_OVERRIDES) {
     const v = env[name];
@@ -122,19 +133,21 @@ export function loadConfig(configFile: string, env: NodeJS.ProcessEnv = process.
   const fallback = get(merged, ['voice', 'fallbackProvider']);
   const commit = get(merged, ['lemo', 'expectedCommit']);
   const abs = (p: string): string => path.resolve(root, p);
+  // tool values with a path separator are paths relative to the config folder; bare names are looked up on PATH
+  const tool = (v: string): string => (v !== 'auto' && /[\\/]/.test(v) ? abs(v) : v);
   return {
     version: req<number>(merged, ['version'], 'number', f),
     root,
     lemo: {
       path: abs(req<string>(merged, ['lemo', 'path'], 'string', f)),
       expectedCommit: typeof commit === 'string' && commit ? commit : null,
-      python: req<string>(merged, ['lemo', 'python'], 'string', f),
+      python: tool(req<string>(merged, ['lemo', 'python'], 'string', f)),
     },
     tools: {
-      node: req<string>(merged, ['tools', 'node'], 'string', f),
-      ffmpeg: req<string>(merged, ['tools', 'ffmpeg'], 'string', f),
-      ffprobe: req<string>(merged, ['tools', 'ffprobe'], 'string', f),
-      python: req<string>(merged, ['tools', 'python'], 'string', f),
+      node: tool(req<string>(merged, ['tools', 'node'], 'string', f)),
+      ffmpeg: tool(req<string>(merged, ['tools', 'ffmpeg'], 'string', f)),
+      ffprobe: tool(req<string>(merged, ['tools', 'ffprobe'], 'string', f)),
+      python: tool(req<string>(merged, ['tools', 'python'], 'string', f)),
     },
     requirements: {
       node: req<string>(merged, ['requirements', 'node'], 'string', f),
@@ -160,6 +173,7 @@ export function loadConfig(configFile: string, env: NodeJS.ProcessEnv = process.
       defaultProvider: provider('defaultProvider'),
       fallbackProvider: fallback === null || fallback === undefined ? null : provider('fallbackProvider'),
       whisperModel: req<string>(merged, ['voice', 'whisperModel'], 'string', f),
+      defaultVoices: isObject(get(merged, ['voice', 'defaultVoices'])) ? (get(merged, ['voice', 'defaultVoices']) as Record<string, Record<string, string>>) : {},
     },
     process: {
       defaultTimeoutMs: req<number>(merged, ['process', 'defaultTimeoutMs'], 'number', f),

@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/voice.schema.json",
+  "title": "Reel Engine voice manifest (reel.voice/v1) — engine-generated",
+  "description": "Narration audio produced for a project: one WAV per line with provider, voice, cache key, hash, duration and the speech-check result.",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "inputs",
+    "lines"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "reel.voice/v1"
+    },
+    "project": {
+      "$ref": "common.schema.json#/$defs/slug"
+    },
+    "inputs": {
+      "type": "object",
+      "required": [
+        "narration",
+        "voice"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "narration": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        "voice": {
+          "$ref": "common.schema.json#/$defs/sha256"
+        }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "voice",
+          "key",
+          "file",
+          "sha256",
+          "duration",
+          "sampleRate",
+          "spoken"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/lineId"
+          },
+          "provider": {
+            "enum": [
+              "kokoro",
+              "edge",
+              "file"
+            ]
+          },
+          "voice": {
+            "type": "string"
+          },
+          "fallbackFrom": {
+            "description": "Provider that failed before this one produced the line.",
+            "enum": [
+              "kokoro",
+              "edge",
+              "file"
+            ]
+          },
+          "key": {
+            "description": "Cache key: sha256 of provider, voice, speed, lang and spoken text.",
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "file": {
+            "description": "WAV path relative to the voice folder.",
+            "$ref": "common.schema.json#/$defs/relativePath"
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 8000
+          },
+          "spoken": {
+            "type": "string"
+          },
+          "cached": {
+            "type": "boolean"
+          },
+          "asr": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "status": {
+                "enum": [
+                  "ok",
+                  "mismatch",
+                  "skipped"
+                ]
+              },
+              "heard": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "asr": {
+      "type": "object",
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "policy": {
+          "enum": [
+            "fail",
+            "warn",
+            "off"
+          ]
+        },
+        "mismatches": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
