@@ -10,7 +10,7 @@ Local audiovisual production engine: JSON projects + reusable templates, rendere
 |---|---|---|
 | Node.js | ≥ 22 | engine runtime |
 | FFmpeg + ffprobe | ≥ 7 | Lemo's `mux.sh` refuses older versions |
-| Python | 3.11–3.13 | for Lemo's venv (kokoro-onnx does not support 3.14 yet) |
+| Python | 3.12 (pinned) | for the Lemo venvs on Windows, Linux and the VPS |
 | Lemo-Opuscar | pinned commit `439b98a` | cloned next to this folder (`../lemo-opuscar`), never modified |
 | Chromium headless shell | revision expected by Lemo's `playwright-core` | installed by Lemo's `setup.sh deps` |
 
@@ -48,9 +48,10 @@ Checks: `node`, `ffmpeg`, `ffprobe`, `python`, `lemo` (location, version, commit
 
 ## Lemo Python environments (one per OS)
 
-Lemo's Python tools run from a venv inside reel-engine, never inside `lemo-opuscar/`: `.venv-lemo-win/` on Windows, `.venv-lemo-linux/` on Linux (both git-ignored, never copied between systems). Create them from Lemo's requirement files (read-only use):
+Lemo's Python tools run from a venv inside reel-engine, never inside `lemo-opuscar/`: `.venv-lemo-win/` on Windows, `.venv-lemo-linux/` on Linux (both git-ignored, never copied between systems). Python is pinned to **3.12** everywhere. On Windows, the official `python` NuGet package unpacked into `.tools/win/python312/` avoids any system install:
 ```powershell
-py -3.14 -m venv .venv-lemo-win
+# once: download https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg, unzip its tools/ folder to .tools\win\python312
+.tools\win\python312\python.exe -m venv .venv-lemo-win
 .venv-lemo-win\Scripts\python.exe -m pip install -r ..\lemo-opuscar\requirements.txt -r ..\lemo-opuscar\requirements-voice.txt
 ```
 ```sh
@@ -59,8 +60,8 @@ python3.12 -m venv .venv-lemo-linux && .venv-lemo-linux/bin/python -m pip instal
 Point the engine at them in `engine.local.json`, with one section per OS so Windows and WSL can share the folder:
 ```json
 {
-  "win32": { "lemo": { "python": ".venv-lemo-win/Scripts/python.exe" }, "tools": { "ffmpeg": ".tools/win/ffmpeg/bin/ffmpeg.exe", "ffprobe": ".tools/win/ffmpeg/bin/ffprobe.exe" } },
-  "linux": { "lemo": { "python": ".venv-lemo-linux/bin/python" } }
+  "win32": { "lemo": { "python": ".venv-lemo-win/Scripts/python.exe" }, "tools": { "python": ".tools/win/python312/python.exe", "ffmpeg": ".tools/win/ffmpeg/bin/ffmpeg.exe", "ffprobe": ".tools/win/ffmpeg/bin/ffprobe.exe" } },
+  "linux": { "lemo": { "python": ".venv-lemo-linux/bin/python" }, "tools": { "python": "python3.12" } }
 }
 ```
 or with `REEL_LEMO_PYTHON` / `REEL_FFMPEG`. Edge TTS decodes MP3 with ffmpeg, so Windows needs one (a portable build in `.tools/`, git-ignored, works).
@@ -91,7 +92,7 @@ node dist/src/cli/reel.js voice demo-neutral                     # Kokoro voice 
 node dist/src/cli/reel.js stage demo-neutral                     # → build/demo-neutral/stage, scenes on the voice timeline
 node dist/src/cli/reel.js preview demo-neutral --at 1,10,24      # stills + events + reading check via Lemo
 ```
-`reel voice` writes `build/<id>/voice/` (`current/*.wav`, `voice.json`, `timeline.json`, `asr.json`, `subtitles_<lang>.srt`) and caches audio per line in `build/.cache/voice/`. `--provider edge` uses Edge TTS; `--no-asr` skips the speech check. `reel stage --timing voice` refuses a timeline that no longer matches the narration; the default `auto` falls back to the text estimate with a warning.
+`reel voice` writes `build/<id>/voice/` (`current/*.wav`, `voice.json`, `timeline.json`, `asr.json`, `subtitles_<lang>.srt`) and caches audio per line in `build/.cache/voice/`. `--provider edge` uses Edge TTS; `--no-asr` skips the speech check (word times are then marked `approximate`). Human recordings: `"voice": {"provider": "file"}` and one audio asset per line (`"file": "<asset id>"`); silence at the edges is trimmed unless `"trimSilence": false`. `voice.json` records provider, model (with content hashes), voice, language and exact parameters for every line. `reel stage --timing voice` refuses a timeline that no longer matches the narration; the default `auto` falls back to the text estimate with a warning.
 The stage folder honours the page contract (`window.READY`, `DUR`, `EV`, `TEXTS(t)`, `render(t)`), so any renderer can open it. Writing templates: [docs/TEMPLATE-API.md](docs/TEMPLATE-API.md). Themes: `themes/<id>/theme.json` (`reel.theme/v1`).
 
 ## Layout

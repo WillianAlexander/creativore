@@ -98,6 +98,7 @@ export function buildVoiceTimeline(p: Project, voiced: Map<string, VoicedLine>, 
           text: l.text,
           words: v.words.map(w => ({ w: w.w, t0: round(cur + w.t0), t1: round(cur + w.t1), source: w.source })),
           audio: { file: v.file, sha256: v.sha256, duration: v.duration },
+          alignment: v.words.length && v.words.every(w => w.source === 'asr') ? 'asr' : v.words.some(w => w.source === 'asr') ? 'partial' : 'approximate',
         });
         cur += v.duration + gap;
       }

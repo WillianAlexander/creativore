@@ -41,6 +41,7 @@
         "speed": { "description": "Speech speed multiplier.", "type": "number", "minimum": 0.5, "maximum": 2 },
         "lang": { "description": "Provider language code when it differs from 'language' (kokoro: es, en-us, cmn…).", "type": "string" },
         "fallback": { "enum": ["kokoro", "edge", "none"], "default": "none" },
+        "trimSilence": { "description": "Trim leading/trailing silence of recordings (provider file). Default true.", "type": "boolean" },
         "asr": {
           "type": "object",
           "additionalProperties": false,

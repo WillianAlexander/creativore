@@ -139,6 +139,14 @@
                 "exclusiveMinimum": 0
               }
             }
+          },
+          "alignment": {
+            "description": "How word times were obtained (voice timelines): asr, partial or approximate (no speech recognition).",
+            "enum": [
+              "asr",
+              "partial",
+              "approximate"
+            ]
           }
         }
       }

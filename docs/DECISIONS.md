@@ -155,3 +155,22 @@ Architecture decision records for Reel Engine. Each entry: context, decision, co
 ## ADR-031 · Per-OS machine settings and tool paths
 - **Decision:** `engine.local.json` may hold `win32` / `linux` / `darwin` sections merged after its common keys, so one working copy serves Windows and WSL. Tool and Python values containing a path separator are resolved relative to the config folder.
 - **This machine:** Windows uses `.venv-lemo-win` (Python 3.14.0 — all voice wheels exist for cp314, including onnxruntime 1.32 and ctranslate2 4.9; `av` pinned < 19 by Lemo's requirements) and a portable FFmpeg 9.1 in `.tools/win/ffmpeg` (gyan.dev essentials, git-ignored); Linux uses `.venv-lemo-linux` (Python 3.12) and the static FFmpeg 7.0.2 in `../tools`. The engine's Python requirement is widened to `>=3.11 <3.15` after verifying 3.14 end to end (Kokoro + Whisper ran on it).
+
+## ADR-032 · Python 3.12 on every platform (supersedes the 3.14 note in ADR-031)
+- **Decision (user, 2026-12-08):** the engine pins Python **3.12** for Windows, Linux and the future VPS (`requirements.python = ">=3.12 <3.13"`). Python 3.14 stays installed on the Windows machine but is no longer used.
+- **Windows setup without touching the system:** the official `python` 3.12.10 NuGet package (nupkg sha256 `0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8`) is unpacked into `.tools/win/python312/` (git-ignored; no installer, registry or PATH change). `.venv-lemo-win` is recreated from it with Lemo's `requirements.txt` + `requirements-voice.txt`; the previous 3.14 venv was kept aside as `.venv-lemo-win-py314` (git-ignored, safe to delete). Linux already used 3.12 and was not rebuilt.
+- **Doctor:** `python` checks the system interpreter against 3.12 (Windows: `tools.python` → `.tools/win/python312/python.exe`; Linux: `python3.12`), and `lemo-venv` now also fails when the venv's own Python is not 3.12.
+
+## ADR-033 · Voice traceability and cache key v2
+- **Decision:** every line in `voice.json` records `provider`, `model`, `voice`, `language` and the exact `params` given to the provider, plus `engine.version` and `engine.cacheKey` at the top. Models are identified with content: Kokoro `kokoro-v1.0@onnx:<sha256/16>+voices:<sha256/16>` (hashes memoised by path, size and mtime in `<cache>/voice/model-hashes.json`), Edge `edge-tts@<client version>` (Microsoft's voices are an unversioned online service — noted as a reproducibility limit), recordings `recording`.
+- **Cache key v2** = sha256 of `{v: 2, provider, model, voice, language, params, spoken text, recording sha256}`: any change in text, provider, model, voice, language or a parameter produces new audio; unchanged lines are reused. Keys from v1 are simply not found (one-time re-synthesis).
+- **Contract:** additive optional fields in `reel.voice/v1` (`model`, `language`, `params`, `alignment`, `engine`); documents written before validate unchanged (tested).
+
+## ADR-034 · Approximate alignment is explicit
+- **Decision:** each timeline line and voice line carries `alignment`: `asr` (every word timed by Whisper), `partial` (some words interpolated) or `approximate` (no recogniser times; words spread by length). Any approximate line raises `ALIGNMENT_APPROXIMATE` (warning) naming the cause: speech check disabled, unavailable, or no recognised words. Templates and the runtime are unaffected; only subtitle precision changes.
+
+## ADR-035 · Human recordings through provider "file"
+- **Decision:** `voice.provider: "file"` takes one audio asset per narration line (any format ffmpeg reads; asset licence, provenance and sha256 apply as for any asset), converts it to 24 kHz mono 16-bit WAV and, unless `voice.trimSilence: false` (new optional project field), trims leading/trailing silence below −45 dBFS keeping short natural edges. The speech check and alignment work as for synthetic voices. Tested with padded 44.1 kHz stereo FLAC recordings.
+
+## ADR-036 · Independence rules kept (phase 3 adjustments)
+- Voice providers, templates and the runtime stay independent: providers only produce WAVs and metadata; the Timeline Service turns them into times; templates only see scene times and cues. No change in Lemo-Opuscar (checked with its `git status`), no LLM call in any engine path, RDD remains off only for this clone (ADR-027) with manual review at every approval checkpoint.

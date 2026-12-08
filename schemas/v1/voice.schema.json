@@ -120,6 +120,27 @@
                 "maximum": 1
               }
             }
+          },
+          "model": {
+            "description": "Model or engine that produced the audio, with a version or content hash (kokoro-v1.0@sha256:…, edge-tts@7.4.2, recording).",
+            "type": "string",
+            "minLength": 1
+          },
+          "language": {
+            "description": "Language code given to the provider (Kokoro: es, en-us; Edge/file: the project's BCP 47 tag).",
+            "type": "string"
+          },
+          "params": {
+            "description": "Exact provider parameters used (speed, rate, lang, trim…).",
+            "type": "object"
+          },
+          "alignment": {
+            "description": "asr = every word timed by speech recognition; partial = some words interpolated; approximate = no recogniser times (spread by word length).",
+            "enum": [
+              "asr",
+              "partial",
+              "approximate"
+            ]
           }
         }
       }
@@ -150,6 +171,24 @@
         "mismatches": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "version",
+        "cacheKey"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "cacheKey": {
+          "description": "Cache key scheme version.",
+          "type": "integer",
+          "minimum": 1
         }
       }
     }

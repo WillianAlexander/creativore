@@ -11,7 +11,7 @@ import type { Project } from '../src/contracts/types.js';
 import { buildVoiceTimeline, cutCues, narrationHash } from '../src/timeline/service.js';
 import { alignWords } from '../src/voice/align.js';
 import { parseAsrStdout } from '../src/voice/asr.js';
-import { loadVoiceTimeline, runVoice } from '../src/voice/pipeline.js';
+import { cacheKey, CACHE_KEY_VERSION, loadVoiceTimeline, runVoice } from '../src/voice/pipeline.js';
 import { VoiceError, providerLang, type ProviderName, type SynthRequest, type VoiceProvider } from '../src/voice/providers.js';
 import { englishNumber, normalizeForMatch, spanishNumber, textSimilarity } from '../src/voice/text.js';
 import { readWavInfo } from '../src/voice/wav.js';
@@ -168,7 +168,13 @@ test('Kokoro language codes come from the project language', () => {
 
 class FakeProvider implements VoiceProvider {
   calls: string[][] = [];
-  constructor(readonly name: ProviderName, private readonly fail?: VoiceError['kind']) {}
+  constructor(readonly name: ProviderName, private readonly fail?: VoiceError['kind'], private readonly modelId = `${name}-fake@1`) {}
+  async model() {
+    return this.modelId;
+  }
+  params(l: SynthRequest) {
+    return { speed: l.speed ?? 1, ...(l.lang ? { lang: l.lang } : {}) };
+  }
   async synth(lines: SynthRequest[], outDir: string) {
     this.calls.push(lines.map(l => l.id));
     if (this.fail) throw new VoiceError(this.name, this.fail, `${this.name} down`);
@@ -304,4 +310,80 @@ test('a saved voice timeline is used only while narration and audio are unchange
   } finally {
     s.done();
   }
+});
+
+// ---------- phase 3 adjustments: traceability, cache keys, approximate alignment, v1 compatibility ----------
+
+test('cache key changes with text, provider, model, voice, language and every parameter', () => {
+  const base = { provider: 'kokoro' as const, model: 'kokoro-v1.0@onnx:aa+voices:bb', voice: 'em_alex', language: 'es', params: { speed: 0.92, lang: 'es' }, spoken: 'Hola.', sourceSha: null };
+  const k = cacheKey(base);
+  assert.equal(cacheKey({ ...base }), k, 'stable');
+  const variants = [
+    { ...base, spoken: 'Hola' },
+    { ...base, provider: 'edge' as const },
+    { ...base, model: 'kokoro-v1.1@onnx:cc+voices:bb' },
+    { ...base, voice: 'ef_dora' },
+    { ...base, language: 'en-us' },
+    { ...base, params: { speed: 1.0, lang: 'es' } },
+    { ...base, params: { speed: 0.92, lang: 'es', extra: true } },
+    { ...base, sourceSha: 'f'.repeat(64) },
+  ];
+  const keys = new Set([k, ...variants.map(cacheKey)]);
+  assert.equal(keys.size, variants.length + 1);
+  assert.equal(CACHE_KEY_VERSION, 2);
+});
+
+test('voice.json records provider, model, voice, language and exact parameters per line', async () => {
+  const s = sandbox();
+  try {
+    const r = await runVoice(s.cfg, s.project, { providerFactory: n => new FakeProvider(n), asrRunner: noAsr });
+    assert.deepEqual(r.manifest!.engine, { version: '0.0.1', cacheKey: 2 });
+    for (const l of r.manifest!.lines) {
+      assert.equal(l.provider, 'kokoro');
+      assert.equal(l.model, 'kokoro-fake@1');
+      assert.equal(l.voice, 'em_alex');
+      assert.equal(l.language, 'es');
+      assert.deepEqual(l.params, { speed: 1, lang: 'es' });
+    }
+    // a new model version invalidates the cache
+    const again = await runVoice(s.cfg, s.project, { providerFactory: n => new FakeProvider(n, undefined, `${n}-fake@2`), asrRunner: noAsr });
+    assert.equal(again.stats!.synthesised, 8, 'model change → new audio');
+  } finally {
+    s.done();
+  }
+});
+
+test('without speech recognition, alignment is marked approximate per line and reported', async () => {
+  const s = sandbox();
+  try {
+    const r = await runVoice(s.cfg, s.project, { providerFactory: n => new FakeProvider(n), asrRunner: noAsr });
+    assert.ok(r.timeline!.lines.every(l => l.alignment === 'approximate'));
+    assert.ok(r.manifest!.lines.every(l => l.alignment === 'approximate'));
+    const w = r.issues.find(i => i.code === 'ALIGNMENT_APPROXIMATE')!;
+    assert.equal(w.severity, 'warning');
+    assert.match(w.message, /speech check unavailable/);
+    const off = await runVoice(s.cfg, s.project, { providerFactory: n => new FakeProvider(n), noAsr: true });
+    assert.match(off.issues.find(i => i.code === 'ALIGNMENT_APPROXIMATE')!.message, /speech check disabled/);
+  } finally {
+    s.done();
+  }
+});
+
+test('v1 compatibility: documents written before these optional fields still validate', () => {
+  const oldTimeline = {
+    contract: 'reel.timeline/v1', project: 'p', source: 'voice', dur: 3,
+    sections: [{ id: 'a', t0: 0, t1: 3 }],
+    lines: [{ id: 'l1', section: 'a', t0: 1, t1: 2, text: 'Hola.', words: [{ w: 'Hola.', t0: 1, t1: 2, source: 'asr' }], audio: { file: 'current/l1.wav', sha256: 'a'.repeat(64), duration: 1 } }],
+    subtitles: [{ t0: 1, t1: 2.4, text: 'Hola.', line: 'l1' }],
+    inputs: { narration: 'b'.repeat(64), voice: 'c'.repeat(64) },
+  };
+  assert.equal(schemaValidator('timeline', 1)(oldTimeline), true);
+  const estimateTimeline = { contract: 'reel.timeline/v1', project: 'p', source: 'estimate', dur: 3, sections: [], lines: [], subtitles: [] };
+  assert.equal(schemaValidator('timeline', 1)(estimateTimeline), true);
+  const oldVoice = {
+    contract: 'reel.voice/v1', project: 'p', inputs: { narration: 'b'.repeat(64), voice: 'c'.repeat(64) },
+    lines: [{ id: 'l1', provider: 'kokoro', voice: 'em_alex', key: 'd'.repeat(64), file: 'current/l1.wav', sha256: 'a'.repeat(64), duration: 1, sampleRate: 24000, spoken: 'Hola.', cached: false, asr: { status: 'ok', heard: 'Hola.', score: 1 } }],
+    asr: { enabled: true, model: 'small', language: 'es', policy: 'warn', mismatches: 0 },
+  };
+  assert.equal(schemaValidator('voice', 1)(oldVoice), true);
 });

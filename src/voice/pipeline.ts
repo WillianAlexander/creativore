@@ -13,6 +13,7 @@ import { IssueList, ptr, type Issue } from '../contracts/issues.js';
 import { ajvErrorsToIssues, schemaValidator, validateDocument } from '../contracts/registry.js';
 import type { Project, Timeline, VoiceLine, VoiceManifest } from '../contracts/types.js';
 import { PROJECT_FILE } from '../contracts/validate.js';
+import { ENGINE_VERSION } from '../shared/meta.js';
 import { runProcess } from '../process/runner.js';
 import { buildVoiceTimeline, narrationHash, voiceSettingsHash, type VoicedLine } from '../timeline/service.js';
 import { alignWords } from './align.js';
@@ -70,12 +71,23 @@ function requestFor(cfg: EngineConfig, p: Project, provider: ProviderName, proje
     voice,
     ...(p.voice.speed ? { speed: p.voice.speed } : {}),
     ...(lang ? { lang } : {}),
-    ...(provider === 'file' && l.file && assets.get(l.file) ? { source: path.join(projectDir, assets.get(l.file)!.path) } : {}),
+    ...(provider === 'file' && l.file && assets.get(l.file) ? { source: path.join(projectDir, assets.get(l.file)!.path), trim: p.voice.trimSilence ?? true } : {}),
   }));
 }
 
-function cacheKey(provider: ProviderName, r: SynthRequest, sourceSha: string | null): string {
-  return sha({ v: 1, provider, voice: r.voice, speed: r.speed ?? null, lang: r.lang ?? null, spoken: r.spoken, source: sourceSha });
+/** Cache key scheme version: bump when the key's ingredients change. */
+export const CACHE_KEY_VERSION = 2;
+
+/** Everything that can change the audio: text, provider, model, voice, language and the exact parameters (and the recording's bytes). */
+export function cacheKey(k: { provider: ProviderName; model: string; voice: string; language: string; params: Record<string, unknown>; spoken: string; sourceSha: string | null }): string {
+  return sha({ v: CACHE_KEY_VERSION, ...k });
+}
+
+export type Alignment = 'asr' | 'partial' | 'approximate';
+
+export function alignmentOf(words: Array<{ source?: string }>): Alignment {
+  const timed = words.filter(w => w.source === 'asr').length;
+  return timed === words.length && words.length > 0 ? 'asr' : timed === 0 ? 'approximate' : 'partial';
 }
 
 export async function runVoice(cfg: EngineConfig, projectDir: string, opts: VoiceOptions = {}): Promise<VoiceResult> {
@@ -107,14 +119,18 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
   fs.mkdirSync(cacheDir, { recursive: true });
 
   // ---- synthesis with per-line cache and provider fallback ----
-  type Planned = { req: SynthRequest; key: string; provider: ProviderName; fallbackFrom?: ProviderName; cached: boolean };
+  type Planned = { req: SynthRequest; key: string; provider: ProviderName; model: string; language: string; params: Record<string, unknown>; fallbackFrom?: ProviderName; cached: boolean };
   const plan = async (provider: ProviderName): Promise<Planned[]> => {
     const reqs = requestFor(cfg, p, provider, dir);
+    const prov = factory(provider);
+    const model = await prov.model();
     const out: Planned[] = [];
     for (const r of reqs) {
       const srcSha = r.source ? await sha256File(r.source) : null;
-      const key = cacheKey(provider, r, srcSha);
-      out.push({ req: r, key, provider, cached: !opts.force && fs.existsSync(path.join(cacheDir, `${key}.wav`)) });
+      const params = prov.params(r);
+      const language = r.lang ?? p.language;
+      const key = cacheKey({ provider, model, voice: r.voice, language, params, spoken: r.spoken, sourceSha: srcSha });
+      out.push({ req: r, key, provider, model, language, params, cached: !opts.force && fs.existsSync(path.join(cacheDir, `${key}.wav`)) });
     }
     return out;
   };
@@ -122,8 +138,20 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
   try {
     planned = await plan(primary);
   } catch (e) {
-    issues.error('VOICE_CONFIG', PROJECT_FILE, '/voice', (e as Error).message);
-    return { ok: false, issues: issues.items, project: p.id };
+    const kind = e instanceof VoiceError ? e.kind : 'input';
+    if (!(kind === 'unavailable' && fallback)) {
+      issues.error('VOICE_CONFIG', PROJECT_FILE, '/voice', (e as Error).message);
+      return { ok: false, issues: issues.items, project: p.id };
+    }
+    // the primary provider cannot even describe its model (e.g. Kokoro files missing): plan every line for the fallback
+    planned = [];
+    try {
+      planned = (await plan(fallback)).map(x => ({ ...x, fallbackFrom: primary }));
+      issues.warn('VOICE_FALLBACK', PROJECT_FILE, '/voice/fallback', `${primary} unavailable (${(e as Error).message.split('\n')[0]}): using ${fallback}`);
+    } catch (e2) {
+      issues.error('VOICE_FAILED', PROJECT_FILE, '/voice/fallback', `${fallback}: ${(e2 as Error).message}`);
+      return { ok: false, issues: issues.items, project: p.id };
+    }
   }
   const synthesise = async (items: Planned[], provider: ProviderName): Promise<void> => {
     if (items.length === 0) return;
@@ -133,7 +161,7 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
       for (const o of outs) {
         const item = items.find(i => i.req.id === o.id)!;
         fs.copyFileSync(o.wav, path.join(cacheDir, `${item.key}.wav`));
-        fs.writeFileSync(path.join(cacheDir, `${item.key}.json`), JSON.stringify({ provider, voice: item.req.voice, spoken: item.req.spoken, lang: item.req.lang ?? null, speed: item.req.speed ?? null }, null, 1));
+        fs.writeFileSync(path.join(cacheDir, `${item.key}.json`), JSON.stringify({ cacheKey: CACHE_KEY_VERSION, provider, model: item.model, voice: item.req.voice, language: item.language, params: item.params, spoken: item.req.spoken }, null, 1));
       }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -141,7 +169,7 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
   };
   const missing = planned.filter(i => !i.cached);
   try {
-    await synthesise(missing, primary);
+    for (const prov of [...new Set(missing.map(m => m.provider))]) await synthesise(missing.filter(m => m.provider === prov), prov);
   } catch (e) {
     const err = e as VoiceError;
     if (!fallback || !(e instanceof VoiceError) || err.kind === 'input') {
@@ -183,6 +211,9 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
       duration: Math.round(info.duration * 1000) / 1000,
       sampleRate: info.sampleRate,
       spoken: item.req.spoken,
+      model: item.model,
+      language: item.language,
+      params: item.params,
       cached: item.cached,
     });
   }
@@ -216,7 +247,7 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
   if (issues.errors.length) return { ok: false, issues: issues.items, project: p.id };
 
   // ---- alignment → timeline → SRT ----
-  const settings = { provider: primary, fallback, voice: planned[0]!.req.voice, speed: p.voice.speed ?? null, lang: planned[0]!.req.lang ?? null };
+  const settings = { provider: primary, fallback, models: [...new Set(planned.map(x => x.model))], voice: planned[0]!.req.voice, speed: p.voice.speed ?? null, lang: planned[0]!.req.lang ?? null, trim: p.voice.trimSilence ?? null };
   const voiced = new Map<string, VoicedLine>();
   for (const l of p.narration) {
     const vl = lines.find(x => x.id === l.id)!;
@@ -224,6 +255,16 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
     voiced.set(l.id, { id: l.id, duration: vl.duration, file: vl.file, sha256: vl.sha256, words: alignWords(l.text.split(/\s+/).filter(Boolean), heard, vl.duration, p.language) });
   }
   const timeline = buildVoiceTimeline(p, voiced, { voiceHash: voiceSettingsHash(settings) });
+  const approx: string[] = [];
+  for (const tl of timeline.lines) {
+    const vl = lines.find(x => x.id === tl.id)!;
+    vl.alignment = tl.alignment!;
+    if (tl.alignment === 'approximate') approx.push(tl.id);
+  }
+  if (approx.length) {
+    const why = !asrEnabled ? 'speech check disabled' : asr && !asr.ran ? 'speech check unavailable' : 'no recognised words';
+    issues.warn('ALIGNMENT_APPROXIMATE', 'timeline.json', '/lines', `word times are approximate (${why}) for ${approx.length} line(s): ${approx.join(', ')}; subtitles are spread by word length`);
+  }
   const tv = schemaValidator('timeline', 1);
   if (!tv(timeline)) {
     issues.add(ajvErrorsToIssues(tv.errors, 'timeline.json', 'TIMELINE_INVALID'));
@@ -233,6 +274,7 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
     contract: 'reel.voice/v1',
     project: p.id,
     inputs: { narration: narrationHash(p), voice: voiceSettingsHash(settings) },
+    engine: { version: ENGINE_VERSION, cacheKey: CACHE_KEY_VERSION },
     lines,
     asr: { enabled: asrEnabled, ...(asrEnabled ? { model, language: whisperLanguage(p.language), policy: asrPolicy, mismatches } : {}) },
   };

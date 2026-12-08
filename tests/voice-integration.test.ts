@@ -11,7 +11,9 @@ import { schemaValidator } from '../src/contracts/registry.js';
 import type { Project } from '../src/contracts/types.js';
 import { stageProject } from '../src/stage/stage-project.js';
 import { runVoice, voiceDirFor, type VoiceResult } from '../src/voice/pipeline.js';
-import { EdgeProvider, VoiceError } from '../src/voice/providers.js';
+import { EdgeProvider, KokoroProvider, VoiceError } from '../src/voice/providers.js';
+import { runProcess } from '../src/process/runner.js';
+import { createHash } from 'node:crypto';
 import { readWavInfo } from '../src/voice/wav.js';
 import { ROOT } from './helpers.js';
 
@@ -54,6 +56,14 @@ for (const id of ['demo-neutral', 'neural-net-en']) {
     // both projects generate voice, with the provider the project asks for
     assert.equal(r.manifest!.lines.length, p.narration.length);
     assert.ok(r.manifest!.lines.every(l => l.provider === 'kokoro' && l.voice === p.voice.voice));
+    // traceability: model identity (content hashes), language and exact parameters
+    for (const l of r.manifest!.lines) {
+      assert.match(l.model!, /^kokoro-v1\.0@onnx:[0-9a-f]{16}\+voices:[0-9a-f]{16}$/);
+      assert.equal(l.language, id === 'demo-neutral' ? 'es' : 'en-us');
+      assert.deepEqual(l.params, { voice: p.voice.voice, speed: 0.92, lang: l.language });
+      assert.equal(l.alignment, 'asr');
+    }
+    assert.ok(!r.issues.some(i => i.code === 'ALIGNMENT_APPROXIMATE'));
     assert.equal(schemaValidator('voice', 1)(r.manifest), true);
     // durations come from the audio files
     for (const l of r.timeline!.lines) {
@@ -142,4 +152,41 @@ test('Edge TTS alternative produces a line (skipped when offline)', { timeout: 1
     if (e instanceof VoiceError && e.kind === 'network') return t.skip(`edge-tts unreachable: ${e.message.split('\n')[0]}`);
     throw e;
   }
+});
+
+test('provider "file": human-style recordings (padded with silence, other format) are trimmed, checked and timed', { timeout: 600_000 }, async t => {
+  if (skip) return t.skip(skip);
+  const dir = path.join(tmp, 'projects', 'rec-demo');
+  fs.mkdirSync(path.join(dir, 'audio'), { recursive: true });
+  // make two "recordings": Kokoro speech with 1.5 s of silence before and 2 s after, stored as 44.1 kHz stereo FLAC
+  const texts = { r1: 'Esta frase la grabó una persona.', r2: 'Y esta otra también, con pausas al principio y al final.' };
+  const raw = await new KokoroProvider(cfg).synth(Object.entries(texts).map(([id, spoken]) => ({ id, spoken, voice: 'ef_dora', lang: 'es' })), path.join(tmp, 'raw'));
+  const assets = [];
+  for (const o of raw) {
+    const out = path.join(dir, 'audio', `${o.id}.flac`);
+    const r = await runProcess(cfg.tools.ffmpeg, ['-v', 'error', '-y', '-i', o.wav, '-af', 'adelay=1500:all=1,apad=pad_dur=2', '-ar', '44100', '-ac', '2', out]);
+    assert.ok(r.ok, r.stderr);
+    assets.push({ id: `rec-${o.id}`, type: 'audio', path: `audio/${o.id}.flac`, sha256: createHash('sha256').update(fs.readFileSync(out)).digest('hex'), license: { id: 'LicenseRef-Own' }, source: { kind: 'own', author: 'test speaker' } });
+  }
+  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({
+    contract: 'reel.project/v1', id: 'rec-demo', title: 'Grabaciones', language: 'es-ES', output: { width: 1920, height: 1080, fps: 24 }, theme: 'neutral',
+    voice: { provider: 'file' }, sections: [{ id: 'a' }],
+    narration: Object.entries(texts).map(([id, text]) => ({ id, section: 'a', text, file: `rec-${id}` })), assets,
+  }));
+  fs.writeFileSync(path.join(dir, 'scenes.json'), JSON.stringify({ contract: 'reel.scenes/v1', project: 'rec-demo', scenes: [{ id: 's', section: 'a', template: 'explainer.title', params: { title: 'Grabaciones' } }] }));
+  const r = await runVoice(cfg, dir);
+  assert.equal(r.ok, true, JSON.stringify(r.issues, null, 1));
+  for (const l of r.manifest!.lines) {
+    const original = raw.find(o => o.id === l.id)!.duration;
+    assert.equal(l.provider, 'file');
+    assert.equal(l.model, 'recording');
+    assert.equal(l.voice, 'recording');
+    assert.equal((l.params as { trim: boolean }).trim, true);
+    assert.equal(l.sampleRate, 24000);
+    assert.ok(l.duration < original + 0.4, `${l.id}: silence trimmed (${l.duration} s vs speech ${original} s, padded ${original + 3.5} s)`);
+    assert.ok(l.duration > original - 0.3, `${l.id}: speech kept`);
+    assert.equal(l.asr!.status, 'ok', `${l.id} heard "${l.asr!.heard}"`);
+  }
+  const st = await stageProject(cfg, dir, { timing: 'voice', out: path.join(tmp, 'stage', 'rec') });
+  assert.equal(st.resolve.ok, true, JSON.stringify(st.resolve.issues));
 });

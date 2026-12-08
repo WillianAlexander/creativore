@@ -68,6 +68,7 @@ export interface Project {
     speed?: number;
     lang?: string;
     fallback?: 'kokoro' | 'edge' | 'none';
+    trimSilence?: boolean;
     asr?: { enabled?: boolean; model?: string; policy?: 'fail' | 'warn' | 'off' };
   };
   music?: { preset: string; bpm?: number; key?: string; level?: number; duck?: number };
@@ -167,6 +168,7 @@ export interface Timeline {
     id: string; section: string; t0: number; t1: number; text: string;
     words?: Array<{ w: string; t0: number; t1: number; source?: 'asr' | 'interpolated' }>;
     audio?: { file: string; sha256: string; duration: number };
+    alignment?: 'asr' | 'partial' | 'approximate';
   }>;
   subtitles: Array<{ t0: number; t1: number; text: string; line?: string }>;
   inputs?: { narration: string; voice?: string };
@@ -183,6 +185,10 @@ export interface VoiceLine {
   duration: number;
   sampleRate: number;
   spoken: string;
+  model?: string;
+  language?: string;
+  params?: Record<string, unknown>;
+  alignment?: 'asr' | 'partial' | 'approximate';
   cached?: boolean;
   asr?: { status: 'ok' | 'mismatch' | 'skipped'; heard?: string; score?: number };
 }
@@ -191,6 +197,7 @@ export interface VoiceManifest {
   contract: 'reel.voice/v1';
   project: string;
   inputs: { narration: string; voice: string };
+  engine?: { version: string; cacheKey: number };
   lines: VoiceLine[];
   asr?: { enabled: boolean; model?: string; language?: string; policy?: 'fail' | 'warn' | 'off'; mismatches?: number };
 }
