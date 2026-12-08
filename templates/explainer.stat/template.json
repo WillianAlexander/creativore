@@ -1,0 +1,31 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.stat",
+  "version": "1.0.0",
+  "api": 1,
+  "kind": "canvas2d",
+  "title": "Big number",
+  "description": "A number counts up to its value, with label and optional caption (source line).",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": {
+    "type": "object",
+    "required": ["value", "label"],
+    "additionalProperties": false,
+    "properties": {
+      "value": { "type": "number" },
+      "decimals": { "type": "integer", "minimum": 0, "maximum": 3 },
+      "prefix": { "type": "string", "maxLength": 6 },
+      "suffix": { "type": "string", "maxLength": 12 },
+      "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "caption": { "type": "string", "maxLength": 140 },
+      "format": { "description": "Digit grouping: en = 1,234.5 · es = 1.234,5", "enum": ["en", "es"] }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 2.5 },
+  "emits": ["pop"],
+  "cues": [],
+  "texts": true,
+  "license": { "id": "MIT" },
+  "author": "Reel Engine"
+}

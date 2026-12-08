@@ -1,0 +1,37 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.timeline",
+  "version": "1.0.0",
+  "api": 1,
+  "kind": "canvas2d",
+  "title": "Timeline",
+  "description": "Horizontal timeline: the axis draws in, events appear left to right with year and label; one event can be highlighted (param or 'highlight' cue).",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": {
+    "type": "object",
+    "required": ["events"],
+    "additionalProperties": false,
+    "properties": {
+      "heading": { "type": "string", "maxLength": 90 },
+      "events": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "required": ["year", "label"],
+          "additionalProperties": false,
+          "properties": { "year": { "type": "integer" }, "label": { "type": "string", "minLength": 1, "maxLength": 40 } }
+        }
+      },
+      "highlight": { "description": "Year to highlight.", "type": "integer" }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 4 },
+  "emits": ["tick", "pop"],
+  "cues": ["highlight"],
+  "texts": true,
+  "license": { "id": "MIT" },
+  "author": "Reel Engine"
+}

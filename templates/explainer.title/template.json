@@ -1,0 +1,29 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.title",
+  "version": "1.0.0",
+  "api": 1,
+  "kind": "canvas2d",
+  "title": "Title card",
+  "description": "Kicker label, large title with an accent rule, optional subtitle and logo. Title rises in, rule draws, subtitle follows.",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": {
+    "type": "object",
+    "required": ["title"],
+    "additionalProperties": false,
+    "properties": {
+      "kicker": { "type": "string", "maxLength": 60 },
+      "title": { "type": "string", "minLength": 1, "maxLength": 90 },
+      "subtitle": { "type": "string", "maxLength": 160 },
+      "align": { "enum": ["left", "center"] },
+      "logo": { "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/resolvedAsset" }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 2 },
+  "emits": ["whoosh"],
+  "cues": ["emphasize"],
+  "texts": true,
+  "license": { "id": "MIT" },
+  "author": "Reel Engine"
+}

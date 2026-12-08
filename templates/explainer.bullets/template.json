@@ -1,0 +1,28 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.bullets",
+  "version": "1.0.0",
+  "api": 1,
+  "kind": "canvas2d",
+  "title": "Bullet list",
+  "description": "Heading and up to six points revealed one by one, on 'next-item' cues or evenly over the first 60 % of the scene.",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": {
+    "type": "object",
+    "required": ["heading", "items"],
+    "additionalProperties": false,
+    "properties": {
+      "kicker": { "type": "string", "maxLength": 60 },
+      "heading": { "type": "string", "minLength": 1, "maxLength": 90 },
+      "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 140 } },
+      "numbered": { "type": "boolean" }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 3 },
+  "emits": ["tick"],
+  "cues": ["next-item"],
+  "texts": true,
+  "license": { "id": "MIT" },
+  "author": "Reel Engine"
+}
