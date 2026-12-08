@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // reel CLI. Phase 0 implements `doctor` only; later phases add validate / prepare / run / preview / status.
 // Exit codes: 0 ready (warnings allowed) · 1 a check failed · 2 usage or configuration error.
+import path from 'node:path';
 import { findConfigFile, loadConfig } from '../config/config.js';
+import { formatValidation } from '../contracts/format.js';
+import { validateProject } from '../contracts/validate.js';
 import { formatDoctor, runDoctor } from '../doctor/doctor.js';
 import { EngineError } from '../shared/errors.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
@@ -10,10 +13,12 @@ const USAGE = `reel ${ENGINE_VERSION}
 
 usage:
   reel doctor [--json] [--config <engine.config.json>]   check Node, FFmpeg, ffprobe, Python, Lemo-Opuscar, Chromium, models
+  reel validate <project-dir|project-id> [--json] [--templates <dir>] [--config <file>]
+                                                         validate project.json + scenes.json and every cross-reference
   reel --version
   reel --help
 
-Exit codes: 0 ready · 1 a check failed · 2 usage/configuration error.`;
+Exit codes: 0 ready / valid · 1 a check failed / invalid project · 2 usage/configuration error.`;
 
 function takeFlag(args: string[], name: string): boolean {
   const i = args.indexOf(name);
@@ -53,8 +58,26 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(json ? JSON.stringify(report, null, 2) + '\n' : formatDoctor(report) + '\n');
       return report.ok ? 0 : 1;
     }
+    case 'validate': {
+      const configArg = takeValue(args, '--config');
+      const templatesArg = takeValue(args, '--templates');
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', 'validate needs a project folder or id');
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      const file = findConfigFile(process.cwd(), configArg);
+      const cfg = loadConfig(file);
+      // a bare id (no path separator) refers to <paths.projects>/<id>
+      const dir = /[\\/]/.test(target) || target === '.' ? path.resolve(target) : path.join(cfg.paths.projects, target);
+      const report = await validateProject(dir, {
+        templatesDir: templatesArg ? path.resolve(templatesArg) : cfg.paths.templates,
+        themesDir: cfg.paths.themes,
+        preferCanvas2d: cfg.render.preferCanvas2d,
+      });
+      process.stdout.write(json ? JSON.stringify(report, null, 2) + '\n' : formatValidation(report) + '\n');
+      return report.ok ? 0 : 1;
+    }
     default:
-      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'only `doctor` exists in phase 0; see reel --help');
+      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate; see reel --help');
   }
 }
 

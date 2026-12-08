@@ -1,0 +1,5 @@
+{
+  "contract": "reel.scenes/v1",
+  "project": "minimal",
+  "scenes": [{ "id": "title", "section": "only", "template": "explainer.title", "params": { "title": "Hello" } }]
+}

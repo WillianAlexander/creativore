@@ -1,0 +1,12 @@
+{
+  "contract": "reel.template/v1",
+  "id": "broken.manifest",
+  "version": "one",
+  "kind": "svg",
+  "title": "Broken on purpose",
+  "entry": "missing.js",
+  "themes": [],
+  "params": { "type": "array" },
+  "duration": { "fit": "fixed" },
+  "license": { "id": "MIT" }
+}

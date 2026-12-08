@@ -2,7 +2,7 @@
 
 Local audiovisual production engine: JSON projects + reusable templates, rendered with [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) as an external production library. Design: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-**Status: phase 0 (bootstrap).** Only `reel doctor` exists.
+**Status: phase 1 (contracts).** Commands: `reel doctor`, `reel validate`.
 
 ## Requirements
 
@@ -46,7 +46,32 @@ Exit codes: `0` ready (warnings allowed) · `1` at least one check failed · `2`
 
 Checks: `node`, `ffmpeg`, `ffprobe`, `python`, `lemo` (location, version, commit vs pin), `lemo-pristine` (no tracked file modified), `lemo-venv`, `chromium`, `model-kokoro`, `model-whisper`, `disk`. Each has `status` (`ok`/`warn`/`fail`/`skip`), `detail`, and when relevant `path`, `version`, `hint`.
 
-## Layout (phase 0)
+## Lemo Python environments (one per OS)
+
+Lemo's Python tools run from a venv inside reel-engine, never inside `lemo-opuscar/`: `.venv-lemo-win/` on Windows, `.venv-lemo-linux/` on Linux (both git-ignored, never copied between systems). Point the engine at it in `engine.local.json`:
+```json
+{ "lemo": { "python": ".venv-lemo-win/Scripts/python.exe" } }
+```
+(`.venv-lemo-linux/bin/python` on Linux) or with `REEL_LEMO_PYTHON`.
+
+## Contracts (v1)
+
+| File | Contract | Schema |
+|---|---|---|
+| `projects/<id>/project.json` | `reel.project/v1` — what to make: output, voice, music, timing, sections, narration, content, assets | `schemas/v1/project.schema.json` |
+| `projects/<id>/scenes.json` | `reel.scenes/v1` — how it looks: scenes → template + params (`$bind`, `$asset`) placed with narration anchors | `schemas/v1/scenes.schema.json` |
+| `templates/<id>/template.json` | `reel.template/v1` — reusable scene type: kind, entry, themes, params schema, duration, emits, cues, assets, licence | `schemas/v1/template.schema.json` |
+
+Shared definitions (ids, anchors, assets with provenance/licence/sha256) are in `schemas/v1/common.schema.json`. Versioning and evolution rules: `docs/DECISIONS.md` ADR-011.
+
+```powershell
+node dist/src/cli/reel.js validate projects/<id>              # human report
+node dist/src/cli/reel.js validate projects/<id> --json       # ValidationReport JSON
+node dist/src/cli/reel.js validate tests/fixtures/projects/explainer-demo --templates tests/fixtures/templates
+```
+Exit codes: `0` valid (warnings allowed) · `1` invalid · `2` usage/config error.
+
+## Layout
 
 ```
 reel-engine/
@@ -61,5 +86,7 @@ reel-engine/
   src/doctor/checks.ts          environment checks
   src/doctor/doctor.ts          report + formatting
   src/shared/                   errors, versions, meta
-  tests/                        node:test suites (runner, config, lemo detection, version, CLI)
+  schemas/v1/                   JSON Schemas (common, project, scenes, template)
+  src/contracts/                registry/versioning, types, validation, anchors, bindings, assets, templates
+  tests/                        node:test suites + fixtures/ (templates, projects)
 ```

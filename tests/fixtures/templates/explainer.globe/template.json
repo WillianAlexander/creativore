@@ -1,0 +1,12 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.globe",
+  "version": "0.3.0",
+  "kind": "three",
+  "title": "3D globe (GPU-heavy fixture)",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": { "type": "object", "properties": { "label": { "type": "string" } } },
+  "duration": { "fit": "fixed", "seconds": 6 },
+  "license": { "id": "MIT" }
+}

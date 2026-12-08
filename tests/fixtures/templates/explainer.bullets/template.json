@@ -1,0 +1,22 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.bullets",
+  "version": "1.0.0",
+  "kind": "canvas2d",
+  "title": "Bullet list",
+  "entry": "template.js",
+  "themes": ["neutral", "neutral-dark"],
+  "params": {
+    "type": "object",
+    "required": ["heading", "items"],
+    "additionalProperties": false,
+    "properties": {
+      "heading": { "type": "string", "minLength": 1 },
+      "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1 } }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 3 },
+  "emits": ["tick", "pop"],
+  "cues": ["next-item"],
+  "license": { "id": "MIT" }
+}

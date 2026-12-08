@@ -1,0 +1,55 @@
+{
+  "contract": "reel.project/v1",
+  "id": "explainer-demo",
+  "title": "A short history of AI",
+  "description": "Fixture covering bindings, assets, silent sections, cues and timing.",
+  "language": "es-ES",
+  "output": { "width": 1920, "height": 1080, "fps": 24, "grain": 0, "loudness": -14 },
+  "theme": "neutral",
+  "voice": { "provider": "kokoro", "voice": "em_alex", "lang": "es", "speed": 1.0, "fallback": "edge", "asr": { "enabled": true, "model": "small", "policy": "warn" } },
+  "music": { "preset": "ambient-pad", "bpm": 84, "level": -10, "duck": -8 },
+  "subtitles": { "burnIn": true, "srt": true, "maxRows": 2 },
+  "timing": { "sectionLead": 1.5, "lineGap": 0.6, "sectionTail": 1.0, "endHold": 3, "snapToBar": true, "targetDuration": 60, "tolerance": 10 },
+  "sections": [
+    { "id": "intro", "title": "Intro" },
+    { "id": "history", "title": "History" },
+    { "id": "outro", "title": "Outro", "duration": 4 }
+  ],
+  "narration": [
+    { "id": "i1", "section": "intro", "text": "¿Pueden pensar las máquinas?" },
+    { "id": "i2", "section": "intro", "text": "Esta es su historia en cuatro momentos." },
+    { "id": "h1", "section": "history", "text": "En 1950, Turing propuso un juego.", "say": "En mil novecientos cincuenta, Turing propuso un juego.", "asr": "En 1950, Turing propuso un juego." },
+    { "id": "h2", "section": "history", "text": "En 1997, Deep Blue venció a Kaspárov." },
+    { "id": "h3", "section": "history", "text": "En 2017 llegó el Transformer." }
+  ],
+  "content": {
+    "title": "Historia de la IA",
+    "subtitle": "De Turing a los Transformers",
+    "points": ["Turing, 1950", "Dartmouth, 1956", "Deep Blue, 1997"],
+    "milestones": [
+      { "year": 1950, "label": "Turing" },
+      { "year": 1956, "label": "Dartmouth" },
+      { "year": 1997, "label": "Deep Blue" },
+      { "year": 2017, "label": "Transformer" }
+    ]
+  },
+  "assets": [
+    {
+      "id": "logo",
+      "type": "svg",
+      "path": "assets/logo.svg",
+      "sha256": "0ce110495fb9401ca9820630e5655baaf85747d1de2d8cfaf8c936e92f5dd0ea",
+      "license": { "id": "LicenseRef-Own" },
+      "source": { "kind": "own", "author": "Reel Engine fixtures" }
+    },
+    {
+      "id": "milestones",
+      "type": "data",
+      "path": "assets/milestones.csv",
+      "sha256": "621f6eb27c022691c6b84d1adebdb871b2064c2e67f712596eb7e399ae4eba41",
+      "license": { "id": "CC-BY-4.0", "attribution": "Fixture data, Reel Engine contributors", "url": "https://creativecommons.org/licenses/by/4.0/" },
+      "source": { "kind": "download", "url": "https://example.org/milestones.csv", "retrievedAt": "2026-12-08T12:00:00Z" }
+    }
+  ],
+  "credits": { "extra": ["Fixture project for contract tests."] }
+}

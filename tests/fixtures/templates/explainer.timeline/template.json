@@ -1,0 +1,31 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.timeline",
+  "version": "2.0.1",
+  "kind": "canvas2d",
+  "title": "Timeline",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": {
+    "type": "object",
+    "required": ["events"],
+    "additionalProperties": false,
+    "properties": {
+      "events": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "object",
+          "required": ["year", "label"],
+          "additionalProperties": false,
+          "properties": { "year": { "type": "integer" }, "label": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "highlight": { "type": "integer" }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 4 },
+  "emits": ["tick"],
+  "cues": ["highlight"],
+  "license": { "id": "MIT" }
+}

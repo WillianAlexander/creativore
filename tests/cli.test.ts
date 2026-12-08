@@ -48,6 +48,39 @@ test('doctor --json reports a missing library as a failed check and exits 1', as
   }
 });
 
+const FIX = path.resolve(import.meta.dirname, '..', '..', 'tests', 'fixtures');
+
+test('validate --json: valid fixture exits 0 with a report', async () => {
+  const r = await runProcess(NODE, [CLI, 'validate', path.join(FIX, 'projects', 'explainer-demo'), '--templates', path.join(FIX, 'templates'), '--json']);
+  assert.equal(r.exitCode, 0, r.stdout + r.stderr);
+  const report = JSON.parse(r.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.summary.errors, 0);
+  assert.equal(report.project.id, 'explainer-demo');
+});
+
+test('validate: invalid project exits 1 and lists the issue', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-cli-val-'));
+  try {
+    fs.cpSync(path.join(FIX, 'projects', 'minimal'), d, { recursive: true });
+    const scenes = JSON.parse(fs.readFileSync(path.join(d, 'scenes.json'), 'utf8'));
+    scenes.scenes[0].template = 'explainer.nope';
+    fs.writeFileSync(path.join(d, 'scenes.json'), JSON.stringify(scenes));
+    const r = await runProcess(NODE, [CLI, 'validate', d, '--templates', path.join(FIX, 'templates')]);
+    assert.equal(r.exitCode, 1);
+    assert.match(r.stdout, /TEMPLATE_UNKNOWN/);
+    assert.match(r.stdout, /INVALID/);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('validate without a project exits 2', async () => {
+  const r = await runProcess(NODE, [CLI, 'validate', '--json']);
+  assert.equal(r.exitCode, 2);
+  assert.equal(JSON.parse(r.stdout).error.code, 'USAGE');
+});
+
 test('doctor with a broken config exits 2', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-cli-bad-'));
   try {

@@ -1,0 +1,24 @@
+{
+  "contract": "reel.template/v1",
+  "id": "explainer.title",
+  "version": "1.2.0",
+  "kind": "canvas2d",
+  "title": "Title card",
+  "description": "Large title with optional subtitle and logo.",
+  "entry": "template.js",
+  "themes": ["*"],
+  "params": {
+    "type": "object",
+    "required": ["title"],
+    "additionalProperties": false,
+    "properties": {
+      "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+      "subtitle": { "type": "string", "maxLength": 120 },
+      "logo": { "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/resolvedAsset" }
+    }
+  },
+  "duration": { "fit": "anchor", "min": 2 },
+  "emits": ["whoosh"],
+  "cues": ["emphasize"],
+  "license": { "id": "MIT" }
+}

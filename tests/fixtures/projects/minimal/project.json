@@ -1,0 +1,11 @@
+{
+  "contract": "reel.project/v1",
+  "id": "minimal",
+  "title": "Minimal project",
+  "language": "en-US",
+  "output": { "width": 1920, "height": 1080, "fps": 24 },
+  "theme": "neutral",
+  "voice": { "provider": "kokoro", "voice": "af_bella" },
+  "sections": [{ "id": "only" }],
+  "narration": [{ "id": "l1", "section": "only", "text": "Hello world." }]
+}

@@ -1,0 +1,42 @@
+{
+  "contract": "reel.scenes/v1",
+  "project": "explainer-demo",
+  "scenes": [
+    {
+      "id": "opening",
+      "section": "intro",
+      "from": "@section.start",
+      "to": "i2",
+      "template": "explainer.title@^1.0",
+      "params": { "title": { "$bind": "content.title" }, "subtitle": { "$bind": "content.subtitle" }, "logo": { "$asset": "logo" } },
+      "camera": { "move": "push", "zoom": [1, 1.1], "focus": { "x": 0.5, "y": 0.5 }, "ease": "smooth" },
+      "transition": { "in": "fade", "out": "cut" },
+      "cues": [{ "at": "i1>", "action": "emphasize" }],
+      "sfx": ["whoosh"]
+    },
+    {
+      "id": "agenda",
+      "section": "intro",
+      "from": "i2",
+      "to": "@section.end",
+      "template": "explainer.bullets",
+      "params": { "heading": "Momentos", "items": { "$bind": "content.points" } },
+      "cues": [{ "at": "i2+0.5", "action": "next-item" }],
+      "sfx": "auto"
+    },
+    {
+      "id": "timeline",
+      "section": "history",
+      "template": "explainer.timeline@2",
+      "params": { "events": { "$bind": "content.milestones" }, "highlight": { "$bind": "content.milestones[3].year" } },
+      "cues": [{ "at": "h3", "action": "highlight" }]
+    },
+    {
+      "id": "closing",
+      "section": "outro",
+      "template": "explainer.title",
+      "params": { "title": "Gracias", "subtitle": { "$bind": "content.subtitle" } },
+      "transition": { "in": "cut", "out": "fade", "duration": 1 }
+    }
+  ]
+}
