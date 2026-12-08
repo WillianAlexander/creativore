@@ -1,0 +1,33 @@
+{
+  "$schema": "../../schemas/v1/project.schema.json",
+  "contract": "reel.project/v1",
+  "id": "neural-net-en",
+  "title": "How a neural network learns",
+  "description": "Second reference project: English narration, a different voice, numbers and a silent closing section.",
+  "language": "en-US",
+  "output": { "width": 1920, "height": 1080, "fps": 24 },
+  "theme": "neutral",
+  "voice": { "provider": "kokoro", "voice": "af_bella", "fallback": "edge", "asr": { "enabled": true, "policy": "warn" } },
+  "subtitles": { "burnIn": true, "srt": true, "maxRows": 2, "maxCharsPerRow": 40 },
+  "timing": { "sectionLead": 0.8, "lineGap": 0.45, "sectionTail": 0.7, "endHold": 1.0 },
+  "sections": [
+    { "id": "open", "title": "Opening" },
+    { "id": "steps", "title": "Three steps" },
+    { "id": "scale", "title": "Scale" },
+    { "id": "close", "title": "Close", "duration": 3 }
+  ],
+  "narration": [
+    { "id": "o1", "section": "open", "text": "A neural network learns by making mistakes." },
+    { "id": "o2", "section": "open", "text": "Each mistake nudges millions of tiny numbers in the right direction." },
+    { "id": "s1", "section": "steps", "text": "First, it makes a guess about the input." },
+    { "id": "s2", "section": "steps", "text": "Then, it measures how wrong that guess was." },
+    { "id": "s3", "section": "steps", "text": "Finally, it adjusts its weights to be a little less wrong next time." },
+    { "id": "c1", "section": "scale", "text": "Modern language models repeat this loop billions of times.", "say": "Modern language models repeat this loop billions of times." },
+    { "id": "c2", "section": "scale", "text": "One well known model has 175 billion weights.", "say": "One well known model has one hundred seventy five billion weights." }
+  ],
+  "content": {
+    "title": "How a neural network learns",
+    "subtitle": "Guess, measure, adjust, repeat",
+    "steps": ["Guess the answer", "Measure the error", "Adjust the weights"]
+  }
+}

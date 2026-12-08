@@ -1,0 +1,48 @@
+{
+  "$schema": "../../schemas/v1/scenes.schema.json",
+  "contract": "reel.scenes/v1",
+  "project": "neural-net-en",
+  "scenes": [
+    {
+      "id": "title",
+      "section": "open",
+      "template": "explainer.title@^1",
+      "params": { "kicker": "Machine learning, briefly", "title": { "$bind": "content.title" }, "subtitle": { "$bind": "content.subtitle" }, "align": "center" },
+      "transition": { "in": "fade", "out": "fade" },
+      "cues": [{ "at": "o2", "action": "emphasize" }]
+    },
+    {
+      "id": "loop",
+      "section": "steps",
+      "template": "explainer.bullets@^1",
+      "params": { "kicker": "The training loop", "heading": "Three steps, repeated", "items": { "$bind": "content.steps" }, "numbered": true },
+      "transition": { "in": "wipe", "out": "fade" },
+      "cues": [{ "at": "s2", "action": "next-item" }, { "at": "s3", "action": "next-item" }]
+    },
+    {
+      "id": "scale-a",
+      "section": "scale",
+      "from": "@section.start",
+      "to": "c2",
+      "template": "explainer.stat@^1",
+      "params": { "value": 1000000000, "label": "training steps, roughly", "caption": "order of magnitude, illustrative", "format": "en" },
+      "transition": { "in": "fade", "out": "cut" }
+    },
+    {
+      "id": "scale-b",
+      "section": "scale",
+      "from": "c2",
+      "to": "@section.end",
+      "template": "explainer.stat@^1",
+      "params": { "value": 175, "suffix": " billion", "label": "weights in one well-known model", "format": "en" },
+      "transition": { "in": "cut", "out": "fade" }
+    },
+    {
+      "id": "end",
+      "section": "close",
+      "template": "explainer.title@^1",
+      "params": { "title": "Guess. Measure. Adjust.", "align": "center" },
+      "transition": { "in": "fade", "out": "fade", "duration": 0.8 }
+    }
+  ]
+}
