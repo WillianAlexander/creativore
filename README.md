@@ -2,7 +2,7 @@
 
 Local audiovisual production engine: JSON projects + reusable templates, rendered with [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) as an external production library. Design: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-**Status: phase 3 (voice, narration, timing).** Commands: `reel doctor`, `reel validate`, `reel templates`, `reel voice`, `reel stage`, `reel preview`. No mixing or MP4 yet.
+**Status: phase 4 (audio engine).** Commands: `reel doctor`, `reel validate`, `reel templates`, `reel voice`, `reel audio`, `reel stage`, `reel preview`. No final MP4 packaging yet.
 
 ## Requirements
 
@@ -45,6 +45,8 @@ or environment variables: `REEL_LIB`, `REEL_FFMPEG`, `REEL_FFPROBE`, `REEL_PYTHO
 Exit codes: `0` ready (warnings allowed) · `1` at least one check failed · `2` usage or configuration error.
 
 Checks: `node`, `ffmpeg`, `ffprobe`, `python`, `lemo` (location, version, commit vs pin), `lemo-pristine` (no tracked file modified), `lemo-venv`, `chromium`, `model-kokoro`, `model-whisper`, `disk`. Each has `status` (`ok`/`warn`/`fail`/`skip`), `detail`, and when relevant `path`, `version`, `hint`.
+
+`reel audio` writes `build/<id>/audio/`: `audio-timeline.json`, `stems/{narration,music,sfx}.wav`, `premix.wav`, `master.wav` (48 kHz PCM 24), `<id>.m4a` (AAC 192k) and `report.json` (inputs with hashes, levels, measured ducking, mastering passes, QC). It needs a current voice timeline (`reel voice`), never renders video, and is cached by the hash of every input and parameter (`--force` rebuilds). Targets: `output.loudness` (−14 LUFS) and `output.truePeak` (−1 dBTP) per project.
 
 ## Lemo Python environments (one per OS)
 
@@ -89,6 +91,7 @@ Exit codes: `0` valid (warnings allowed) · `1` invalid · `2` usage/config erro
 node dist/src/cli/reel.js templates                              # registered templates
 node dist/src/cli/reel.js validate demo-neutral                  # contracts + references
 node dist/src/cli/reel.js voice demo-neutral                     # Kokoro voice + speech check → voice timeline + SRT
+node dist/src/cli/reel.js audio demo-neutral                     # narration + music + effects → master.wav + demo-neutral.m4a + QC report
 node dist/src/cli/reel.js stage demo-neutral                     # → build/demo-neutral/stage, scenes on the voice timeline
 node dist/src/cli/reel.js preview demo-neutral --at 1,10,24      # stills + events + reading check via Lemo
 ```
@@ -123,6 +126,8 @@ reel-engine/
   src/render/                   Renderer abstraction + Lemo adapter (stills, events, readcheck)
   src/voice/                    Voice providers (Kokoro, Edge, file), cache + manifest, ASR adapter, alignment
   src/timeline/service.ts       Timeline Service: real durations, word times, subtitle cues
+  src/audio/                    audio registry, audio timeline, Node event extraction, mastering, QC, pipeline
+  audio/                        Python audio worker (reel_audio: sfx via Lemo sfx.py, music, mixer + ducking, analysis)
   projects/neural-net-en/       second reference project (English narration)
   src/contracts/                registry/versioning, types, validation, anchors, bindings, assets, templates
   tests/                        node:test suites + fixtures/ (templates, projects)

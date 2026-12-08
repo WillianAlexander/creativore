@@ -174,3 +174,36 @@ Architecture decision records for Reel Engine. Each entry: context, decision, co
 
 ## ADR-036 · Independence rules kept (phase 3 adjustments)
 - Voice providers, templates and the runtime stay independent: providers only produce WAVs and metadata; the Timeline Service turns them into times; templates only see scene times and cues. No change in Lemo-Opuscar (checked with its `git status`), no LLM call in any engine path, RDD remains off only for this clone (ADR-027) with manual review at every approval checkpoint.
+
+## ADR-037 · Audio engine layout: TypeScript orchestration, Python DSP, FFmpeg mastering
+- **Decision:** `src/audio/` (TypeScript) builds the audio timeline, the registry, the cache key, runs mastering and QC and writes the report; `audio/reel_audio/` (Python, run with the per-OS Lemo venv: numpy, scipy, soundfile, soxr) renders effects and music, mixes and analyses; FFmpeg does loudness normalisation, limiting, AAC encoding and EBU R128 measurement. One JSON job in, one JSON result out (`audio/run.py`), through the shell-free process runner.
+- **Reuse, not copies:** effects are Lemo-Opuscar's procedural foley (`core/audio/sfx.py`, imported read-only); each recipe reseeds its noise generator so a clip's bytes never depend on render order. Lemo's `mux.sh` is not used because it masters audio only while muxing a video (packaging is phase 5); our mastering applies the same principles (two-pass loudnorm, oversampled limiter, AAC re-check).
+- **Formats:** work at 48 kHz in float64; every intermediate on disk is WAV PCM 24-bit (stems, premix, master); delivery is AAC-LC 192 kb/s 48 kHz stereo in `.m4a`. FFmpeg runs single-threaded with bitexact flags so identical inputs give identical files.
+
+## ADR-038 · Audio timeline, registry and contracts
+- **Audio Registry:** every source with kind (narration, music, sfx), origin, sha256, duration, rate and channels. Narration = the voice timeline's WAVs (exact bytes checked). External audio (recordings, music assets) is converted once to 48 kHz stereo PCM 24 and cached by its sha256.
+- **Audio Timeline (`reel.audiotimeline/v1`, engine-generated):** narration clips at their line times; one music bed from 0 to the end with fades; one effect per scene event whose type the theme's `foley` map names (unmapped types such as `scene` stay silent and are reported, `SFX_UNMAPPED`); bus levels, ducking and mastering targets.
+- **Report (`reel.audioreport/v1`):** inputs with hashes, cache key, stem gains and levels, measured ducking, both loudnorm passes and every limiter attempt, output files with sha256, QC checks and timings.
+- **Additive v1 project fields:** `output.truePeak`; `music.asset`, `music.seed`; `audio.sfx {enabled, level}`, `audio.ducking {enabled, attack, release}`. Existing `output.loudness`, `music.preset/bpm/key/level/duck` keep their meaning. Engine defaults live in `engine.config.json` `audio` (−14 LUFS, −1 dBTP, voice RMS −20 dBFS, music −14 dB and effects −16 dB relative to the voice, ducking −9 dB with 80 ms attack / 600 ms release, AAC 192k, preset `ambient-pad`).
+
+## ADR-039 · Events for effects come from the templates in Node, not from the renderer
+- **Decision:** the audio stage loads each template module in Node and calls `events()` with the same context builder the browser player uses (`sceneContext`, moved into `runtime/core.ts`) and the same `collectEvents`; a deterministic width estimate replaces text measurement. So audio never needs Chromium. The template API already requires events not to depend on pixel-exact metrics; an integration test checks that the Node list equals the renderer's `window.EV` for both reference projects.
+
+## ADR-040 · Music engine and effects
+- **Music:** generated, sample-free beds — `ambient-pad` (i–VI–VII–v / I–vi–IV–V chord pad from detuned sines and harmonics, sub root, slow movement, low-passed) and `soft-pulse` (pad + quiet plucked arpeggio) — driven by key, tempo, seed and the film's duration, with fade-in and fade-out; `music.asset` uses a project recording instead (looped or cut to length); `none` disables music (and ducking).
+- **Effects:** recipes `soft-whoosh`, `soft-tick`, `soft-pop`, `soft-ding`, `soft-thump` (plus the raw Lemo ones), normalised to −1 dBFS; the neutral theme maps `whoosh`, `tick`, `pop` to the soft variants. Repeated ticks alternate ±0.15 pan.
+
+## ADR-041 · Mixing, ducking and measured results
+- **Levels:** the narration bus is set so the RMS of its speech parts equals the target; music by RMS relative to the voice; effects by peak relative to the voice. A uniform headroom gain keeps the premix ≤ −1 dBFS (reported), so the PCM intermediate never clips.
+- **Ducking:** sidechain from speech activity (10 ms envelope above −40 dBFS, 150 ms hold), smoothed with attack/release, applied to the music bus by the configured depth. It is **measured** on the same music signal under speech after vs before ducking (an earlier measurement against non-speech parts mixed in fades and the music's own dynamics and under-reported it); QC accepts ≥ 75 % of the target depth because of the attack/release ramps.
+
+## ADR-042 · Mastering: loudness and true peak, configurable
+- **Decision:** pass 1 `loudnorm` measures; pass 2 applies it in linear mode, then an `alimiter` at 4× oversampling (192 kHz) with the ceiling 0.3 dB under the true-peak target, back to 48 kHz → master WAV. The AAC is encoded from it and measured; if the AAC's true peak exceeds the target (codec inter-sample overs), the master is redone with the ceiling 0.5 dB lower, up to 3 times. Targets come from `output.loudness` / `output.truePeak` or the engine defaults (−14 LUFS, −1 dBTP).
+
+## ADR-043 · Audio QC
+- **Checks:** format (48 kHz, stereo, PCM 24), master and AAC duration vs timeline, integrated loudness (±0.5 ok, ±1 warn, beyond fail) for master and AAC, true peak of master and AAC, clipped runs (≥ 3 full-scale samples) in master and premix, clipped inputs (warning), NaN/Inf, DC offset, **unexpected silence** (≥ 1.5 s below −60 dBFS overlapping a time where a track is scheduled; fades and tails excepted), ducking depth, and effects placed vs mapped events. Any `fail` makes the run fail (exit 1) and is listed as `QC_<CHECK>` issues.
+- **Tested on real audio:** a 4 s dropout, a hard-clipped signal and a project whose music asset is digital silence are all caught.
+
+## ADR-044 · Audio cache and reproducibility
+- **Decision:** the cache key is the sha256 of the audio engine version, engine version, FFmpeg version, the whole audio timeline (tracks, levels, ducking, mastering targets) and the sha256 of every registered source. A run with the same key and intact outputs (re-hashed) is served from the cache (`cached: true`); `--force` rebuilds. Generated music and effects have their own caches keyed by their parameters. Tested: a forced rebuild reproduces every output byte for byte; changing loudness/true peak misses the cache.
+- **Limit:** byte identity is per machine/FFmpeg build (Windows FFmpeg 9.1, Linux 7.0.2 here); loudness and peak results agree within tolerance across them.
