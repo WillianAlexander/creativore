@@ -300,3 +300,21 @@ export function makeThemeApi(theme: ThemeData, scale: number): SceneContext['the
     text: (name, s) => applyCase(theme.typography[name], s),
   };
 }
+
+/** The one way to build a template's context, shared by the browser player and Node (event extraction, tests). */
+export function sceneContext(
+  scene: Pick<SceneData, 'id' | 't0' | 't1' | 'params' | 'cues'>,
+  theme: ThemeData,
+  frame: { width: number; height: number },
+  io: { measure: (font: string, text: string) => number; image: (ref: ResolvedAssetRef) => Promise<CanvasImageSource> },
+): SceneContext {
+  const scale = frame.height / 1080;
+  return {
+    api: 1,
+    scene: { id: scene.id, duration: scene.t1 - scene.t0, params: scene.params, cues: scene.cues },
+    frame: { width: frame.width, height: frame.height, scale },
+    theme: makeThemeApi(theme, scale),
+    assets: { url: ref => ref.path, image: io.image },
+    util: makeUtil(scene.cues, io.measure),
+  };
+}

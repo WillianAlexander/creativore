@@ -2,8 +2,8 @@
 // page contract every renderer relies on: window.READY, DUR, EV, TEXTS(t), render(t). No network beyond the stage
 // folder, no clocks, no LLM: render(t) is a pure function of t.
 import {
-  applyCase, cameraAt, collectEvents, limitRows, makeThemeApi, makeUtil, mapBox, sceneIndexAt, subtitleAt, transitionAt, wrapText,
-  type Matrix, type SceneContext, type SceneData, type SceneInstance, type SoundEvent, type TemplateModule, type TextBox, type ThemeData,
+  applyCase, cameraAt, collectEvents, limitRows, mapBox, sceneContext, sceneIndexAt, subtitleAt, transitionAt, wrapText,
+  type Matrix, type SceneData, type SceneInstance, type SoundEvent, type TemplateModule, type TextBox, type ThemeData,
 } from './core.js';
 
 interface ResolvedDoc {
@@ -70,7 +70,6 @@ async function main(): Promise<void> {
   }
   await document.fonts.ready;
 
-  const themeApi = makeThemeApi(theme, scale);
   const measurer = document.createElement('canvas').getContext('2d')!;
   const measure = (font: string, text: string): number => {
     measurer.font = font;
@@ -87,16 +86,7 @@ async function main(): Promise<void> {
       mod = m.default;
       modules.set(s.template.entry, mod);
     }
-    const cues = s.cues;
-    const ctx: SceneContext = {
-      api: 1,
-      scene: { id: s.id, duration: s.t1 - s.t0, params: s.params, cues },
-      frame: { width: W, height: H, scale },
-      theme: themeApi,
-      assets: { url: ref => ref.path, image: ref => loadImage(ref.path) },
-      util: makeUtil(cues, measure),
-    };
-    instances.push(await mod.create(ctx));
+    instances.push(await mod.create(sceneContext(s, theme, { width: W, height: H }, { measure, image: ref => loadImage(ref.path) })));
   }
 
   const events = collectEvents(doc.scenes, instances.map(i => (i.events ? i.events() : [])));
