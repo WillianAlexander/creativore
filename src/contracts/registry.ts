@@ -6,7 +6,7 @@ import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.
 import addFormatsModule from 'ajv-formats';
 import { IssueList, type Issue } from './issues.js';
 
-export type ContractKind = 'project' | 'scenes' | 'template';
+export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved';
 
 interface ContractSpec {
   /** Major versions this engine reads, newest last. */
@@ -18,6 +18,9 @@ export const CONTRACTS: Record<ContractKind, ContractSpec> = {
   project: { supported: [1], schemaFile: v => `v${v}/project.schema.json` },
   scenes: { supported: [1], schemaFile: v => `v${v}/scenes.schema.json` },
   template: { supported: [1], schemaFile: v => `v${v}/template.schema.json` },
+  theme: { supported: [1], schemaFile: v => `v${v}/theme.schema.json` },
+  timeline: { supported: [1], schemaFile: v => `v${v}/timeline.schema.json` },
+  resolved: { supported: [1], schemaFile: v => `v${v}/resolved.schema.json` },
 };
 
 /** Upgrades a document from major N to N+1. None exist yet: v1 is the first contract. */

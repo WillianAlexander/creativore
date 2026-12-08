@@ -11,6 +11,11 @@
     "contract": { "const": "reel.template/v1" },
     "id": { "$ref": "common.schema.json#/$defs/templateId" },
     "version": { "$ref": "common.schema.json#/$defs/semver" },
+    "api": {
+      "description": "Runtime template API version the entry module implements (docs/TEMPLATE-API.md). Optional; absent means 1.",
+      "type": "integer",
+      "enum": [1]
+    },
     "kind": {
       "description": "Rendering technology. canvas2d is the default for CPU-only production.",
       "enum": ["canvas2d", "webgl", "three"]

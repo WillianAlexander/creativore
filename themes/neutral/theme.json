@@ -1,0 +1,53 @@
+{
+  "contract": "reel.theme/v1",
+  "id": "neutral",
+  "version": "1.0.0",
+  "title": "Neutral explainer",
+  "description": "Calm, legible explainer look: off-white paper, near-black ink, one blue accent, Inter throughout. Designed for 2D canvas on CPU.",
+  "palette": {
+    "background": "#f5f3ee",
+    "surface": "#ffffff",
+    "text": "#1d1f24",
+    "muted": "#6b7078",
+    "accent": "#2457c5",
+    "accentSoft": "#dfe7f8",
+    "line": "#d6d3cc",
+    "positive": "#1f7a4d",
+    "negative": "#b3362b"
+  },
+  "fonts": [
+    { "family": "Inter", "asset": "inter", "weight": "100 900", "style": "normal" }
+  ],
+  "typography": {
+    "display": { "family": "Inter", "size": 104, "weight": 800, "lineHeight": 1.05, "letterSpacing": -0.02 },
+    "heading": { "family": "Inter", "size": 64, "weight": 700, "lineHeight": 1.15, "letterSpacing": -0.01 },
+    "body": { "family": "Inter", "size": 42, "weight": 500, "lineHeight": 1.35 },
+    "caption": { "family": "Inter", "size": 30, "weight": 500, "lineHeight": 1.3, "letterSpacing": 0.02 },
+    "label": { "family": "Inter", "size": 26, "weight": 700, "lineHeight": 1.2, "letterSpacing": 0.08, "case": "upper" },
+    "subtitle": { "family": "Inter", "size": 40, "weight": 600, "lineHeight": 1.3 }
+  },
+  "layout": { "margin": 0.08, "gap": 32, "radius": 18 },
+  "subtitles": { "style": "subtitle", "color": "#ffffff", "background": "#1d1f24d9", "bottom": 0.06, "maxWidth": 0.78, "padding": 18 },
+  "motion": { "ease": "smooth", "transition": 0.5 },
+  "foley": { "whoosh": "soft-whoosh", "tick": "soft-tick", "pop": "soft-pop" },
+  "assets": [
+    {
+      "id": "inter",
+      "type": "font",
+      "path": "fonts/Inter.ttf",
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "license": { "id": "OFL-1.1", "url": "https://openfontlicense.org" },
+      "source": { "kind": "download", "url": "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf", "retrievedAt": "2026-12-08T19:59:31Z", "author": "The Inter Project Authors" }
+    },
+    {
+      "id": "inter-license",
+      "type": "data",
+      "path": "fonts/OFL.txt",
+      "sha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+      "license": { "id": "OFL-1.1" },
+      "source": { "kind": "download", "url": "https://github.com/google/fonts/raw/main/ofl/inter/OFL.txt", "retrievedAt": "2026-12-08T19:59:31Z" }
+    }
+  ],
+  "license": { "id": "MIT" },
+  "author": "Reel Engine"
+}

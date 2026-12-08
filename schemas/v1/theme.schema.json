@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/theme.schema.json",
+  "title": "Reel Engine theme (reel.theme/v1)",
+  "description": "Visual identity shared by all templates of a project: palette, fonts (shipped as assets with licence and hash), typography scale, layout margins, subtitle style and motion defaults. Sizes are pixels at the reference height 1080 and scale with the output.",
+  "type": "object",
+  "required": ["contract", "id", "version", "title", "palette", "fonts", "typography", "layout", "subtitles", "license"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "contract": { "const": "reel.theme/v1" },
+    "id": { "$ref": "common.schema.json#/$defs/slug" },
+    "version": { "$ref": "common.schema.json#/$defs/semver" },
+    "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "palette": {
+      "description": "Named colours. background, surface, text, muted and accent are required; templates may use any other key.",
+      "type": "object",
+      "required": ["background", "surface", "text", "muted", "accent"],
+      "additionalProperties": { "$ref": "#/$defs/color" },
+      "properties": {
+        "background": { "$ref": "#/$defs/color" },
+        "surface": { "$ref": "#/$defs/color" },
+        "text": { "$ref": "#/$defs/color" },
+        "muted": { "$ref": "#/$defs/color" },
+        "accent": { "$ref": "#/$defs/color" }
+      }
+    },
+    "fonts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["family", "asset"],
+        "additionalProperties": false,
+        "properties": {
+          "family": { "description": "Family name templates use in ctx.font.", "type": "string", "pattern": "^[A-Za-z0-9 _-]{1,64}$" },
+          "asset": { "description": "Id of a font asset in this theme's assets.", "$ref": "common.schema.json#/$defs/slug" },
+          "weight": { "description": "CSS font-weight or range for variable fonts ('100 900').", "type": "string", "pattern": "^\\d{3}( \\d{3})?$", "default": "400" },
+          "style": { "enum": ["normal", "italic"], "default": "normal" }
+        }
+      }
+    },
+    "typography": {
+      "type": "object",
+      "required": ["display", "heading", "body", "caption"],
+      "additionalProperties": { "$ref": "#/$defs/textStyle" },
+      "properties": {
+        "display": { "$ref": "#/$defs/textStyle" },
+        "heading": { "$ref": "#/$defs/textStyle" },
+        "body": { "$ref": "#/$defs/textStyle" },
+        "caption": { "$ref": "#/$defs/textStyle" }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "required": ["margin"],
+      "additionalProperties": false,
+      "properties": {
+        "margin": { "description": "Safe margin as a fraction of the frame width.", "type": "number", "minimum": 0, "maximum": 0.3 },
+        "gap": { "description": "Base spacing unit, px at 1080.", "type": "number", "minimum": 0, "maximum": 200 },
+        "radius": { "description": "Corner radius, px at 1080.", "type": "number", "minimum": 0, "maximum": 200 }
+      }
+    },
+    "subtitles": {
+      "type": "object",
+      "required": ["style", "color", "bottom"],
+      "additionalProperties": false,
+      "properties": {
+        "style": { "description": "Typography key used for subtitles.", "type": "string" },
+        "color": { "$ref": "#/$defs/color" },
+        "background": { "$ref": "#/$defs/color" },
+        "bottom": { "description": "Distance from the bottom edge as a fraction of the frame height.", "type": "number", "minimum": 0, "maximum": 0.4 },
+        "maxWidth": { "description": "Fraction of the frame width.", "type": "number", "minimum": 0.2, "maximum": 1 },
+        "padding": { "description": "px at 1080.", "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ease": { "enum": ["linear", "smooth", "in", "out", "in-out"] },
+        "transition": { "description": "Default transition length, seconds.", "type": "number", "minimum": 0, "maximum": 5 }
+      }
+    },
+    "foley": {
+      "description": "Template event type → foley preset name (used by the audio engine in phase 4).",
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
+    "assets": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/asset" }
+    },
+    "license": { "$ref": "common.schema.json#/$defs/license" },
+    "author": { "type": "string" }
+  },
+  "$defs": {
+    "color": {
+      "description": "#rgb, #rrggbb or #rrggbbaa.",
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "textStyle": {
+      "type": "object",
+      "required": ["family", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "family": { "type": "string" },
+        "size": { "type": "number", "minimum": 8, "maximum": 400 },
+        "weight": { "type": "integer", "minimum": 100, "maximum": 900 },
+        "lineHeight": { "type": "number", "minimum": 0.8, "maximum": 3 },
+        "letterSpacing": { "type": "number", "minimum": -0.2, "maximum": 0.5 },
+        "case": { "enum": ["none", "upper"] }
+      }
+    }
+  }
+}

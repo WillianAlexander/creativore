@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/timeline.schema.json",
+  "title": "Reel Engine timeline (reel.timeline/v1) — engine-generated",
+  "description": "Absolute times (seconds) of sections and narration lines, plus subtitle cues. Produced by the engine: 'estimate' (from text length, phase 2) or 'voice' (from synthesised audio, phase 3).",
+  "type": "object",
+  "required": ["contract", "project", "source", "dur", "sections", "lines", "subtitles"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": "reel.timeline/v1" },
+    "project": { "$ref": "common.schema.json#/$defs/slug" },
+    "source": { "enum": ["estimate", "voice"] },
+    "dur": { "type": "number", "exclusiveMinimum": 0 },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "t0", "t1"],
+        "additionalProperties": false,
+        "properties": { "id": { "$ref": "common.schema.json#/$defs/slug" }, "t0": { "type": "number", "minimum": 0 }, "t1": { "type": "number", "minimum": 0 } }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "section", "t0", "t1", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "common.schema.json#/$defs/lineId" },
+          "section": { "$ref": "common.schema.json#/$defs/slug" },
+          "t0": { "type": "number", "minimum": 0 },
+          "t1": { "type": "number", "minimum": 0 },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "subtitles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["t0", "t1", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "t0": { "type": "number", "minimum": 0 },
+          "t1": { "type": "number", "minimum": 0 },
+          "text": { "type": "string" },
+          "line": { "$ref": "common.schema.json#/$defs/lineId" }
+        }
+      }
+    }
+  }
+}

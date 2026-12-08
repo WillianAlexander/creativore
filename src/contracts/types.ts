@@ -112,6 +112,7 @@ export interface TemplateManifest {
   contract: 'reel.template/v1';
   id: string;
   version: string;
+  api?: 1;
   kind: 'canvas2d' | 'webgl' | 'three';
   title: string;
   description?: string;
@@ -125,4 +126,68 @@ export interface TemplateManifest {
   assets?: Asset[];
   license: License;
   author?: string;
+}
+
+export interface TextStyle {
+  family: string;
+  size: number;
+  weight?: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  case?: 'none' | 'upper';
+}
+
+export interface ThemeManifest {
+  contract: 'reel.theme/v1';
+  id: string;
+  version: string;
+  title: string;
+  description?: string;
+  palette: { background: string; surface: string; text: string; muted: string; accent: string; [k: string]: string };
+  fonts: Array<{ family: string; asset: string; weight?: string; style?: 'normal' | 'italic' }>;
+  typography: { display: TextStyle; heading: TextStyle; body: TextStyle; caption: TextStyle; [k: string]: TextStyle };
+  layout: { margin: number; gap?: number; radius?: number };
+  subtitles: { style: string; color: string; background?: string; bottom: number; maxWidth?: number; padding?: number };
+  motion?: { ease?: Ease; transition?: number };
+  foley?: Record<string, string>;
+  assets?: Asset[];
+  license: License;
+  author?: string;
+}
+
+export type Ease = 'linear' | 'smooth' | 'in' | 'out' | 'in-out';
+
+export interface Timeline {
+  contract: 'reel.timeline/v1';
+  project: string;
+  source: 'estimate' | 'voice';
+  dur: number;
+  sections: Array<{ id: string; t0: number; t1: number }>;
+  lines: Array<{ id: string; section: string; t0: number; t1: number; text: string }>;
+  subtitles: Array<{ t0: number; t1: number; text: string; line?: string }>;
+}
+
+export interface ResolvedScene {
+  id: string;
+  section: string;
+  t0: number;
+  t1: number;
+  template: { id: string; version: string; kind: 'canvas2d' | 'webgl' | 'three'; api: number; entry: string };
+  params: JsonObject;
+  transition: { in: 'cut' | 'fade' | 'wipe' | 'redraw'; out: 'cut' | 'fade' | 'wipe' | 'afterglow'; duration: number };
+  camera: { zoom: [number, number]; focus: { x: number; y: number }; focusTo?: { x: number; y: number }; ease: Ease };
+  cues: Array<{ t: number; action: string; target?: string }>;
+  sfx: 'auto' | 'none' | string[];
+}
+
+export interface Resolved {
+  contract: 'reel.resolved/v1';
+  project: { id: string; title: string; language: string };
+  output: { width: number; height: number; fps: number; burnInSubtitles?: boolean; maxSubtitleRows?: number };
+  dur: number;
+  timelineSource?: 'estimate' | 'voice';
+  theme: { id: string; version: string; path: string };
+  scenes: ResolvedScene[];
+  subtitles: Array<{ t0: number; t1: number; text: string; line?: string }>;
+  assets: Array<{ id: string; type: string; path: string }>;
 }
