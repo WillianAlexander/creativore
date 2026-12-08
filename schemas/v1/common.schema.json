@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/common.schema.json",
+  "title": "Reel Engine v1 shared definitions",
+  "$defs": {
+    "slug": {
+      "description": "Lowercase identifier: letters, digits, hyphens; starts with a letter.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "lineId": {
+      "description": "Narration line id. Used as a time anchor by scenes.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+    },
+    "templateId": {
+      "description": "Dotted template id: family.name (e.g. explainer.title).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){1,3}$"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "anchor": {
+      "description": "Time anchor: '@section.start' | '@section.end' | '<lineId>' (line start) | '<lineId>>' (line end), optionally followed by a signed offset in seconds ('s03_02+0.5', '@section.end-1').",
+      "type": "string",
+      "pattern": "^(@section\\.(start|end)|[a-z][a-z0-9_-]{0,63}>?)([+-](\\d+(\\.\\d+)?))?$"
+    },
+    "relativePath": {
+      "description": "Path relative to the project folder, forward slashes, no '..' segments, not absolute.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![a-zA-Z]:)(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "bind": {
+      "description": "Binds a parameter to a value in project.content, e.g. {\"$bind\": \"content.milestones[0].year\"}.",
+      "type": "object",
+      "required": ["$bind"],
+      "additionalProperties": false,
+      "properties": {
+        "$bind": { "type": "string", "pattern": "^content(\\.[A-Za-z_][A-Za-z0-9_]*|\\[\\d+\\])*$" }
+      }
+    },
+    "assetRef": {
+      "description": "Refers to an asset declared in project.assets by id.",
+      "type": "object",
+      "required": ["$asset"],
+      "additionalProperties": false,
+      "properties": { "$asset": { "$ref": "#/$defs/slug" } }
+    },
+    "resolvedAsset": {
+      "description": "What a {\"$asset\"} reference becomes after resolution; template params schemas use this to accept assets.",
+      "type": "object",
+      "required": ["asset", "type", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "asset": { "$ref": "#/$defs/slug" },
+        "type": { "enum": ["image", "svg", "audio", "video", "font", "data"] },
+        "path": { "$ref": "#/$defs/relativePath" }
+      }
+    },
+    "license": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "SPDX identifier (CC0-1.0, CC-BY-4.0, OFL-1.1, MIT, Apache-2.0…) or LicenseRef-Own / LicenseRef-Proprietary / LicenseRef-Generated.",
+          "type": "string",
+          "minLength": 2
+        },
+        "attribution": { "type": "string" },
+        "url": { "type": "string", "format": "uri" },
+        "acceptedTerms": {
+          "description": "Required true for licences with extra terms (share-alike, non-commercial) to be accepted.",
+          "type": "boolean"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["own", "download", "generated", "library", "derived"] },
+        "url": { "type": "string", "format": "uri" },
+        "author": { "type": "string" },
+        "retrievedAt": { "type": "string", "format": "date-time" },
+        "tool": { "description": "Generator or program that produced it (for generated/derived).", "type": "string" },
+        "from": { "description": "Asset ids it was derived from.", "type": "array", "items": { "$ref": "#/$defs/slug" } },
+        "notes": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "download" } } }, "then": { "required": ["url", "retrievedAt"] } },
+        { "if": { "properties": { "kind": { "const": "generated" } } }, "then": { "required": ["tool"] } },
+        { "if": { "properties": { "kind": { "const": "derived" } } }, "then": { "required": ["from"] } }
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "required": ["id", "type", "path", "sha256", "license", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "enum": ["image", "svg", "audio", "video", "font", "data"] },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "license": { "$ref": "#/$defs/license" },
+        "source": { "$ref": "#/$defs/provenance" },
+        "description": { "type": "string" }
+      }
+    }
+  }
+}

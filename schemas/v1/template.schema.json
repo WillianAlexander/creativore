@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/template.schema.json",
+  "title": "Reel Engine template manifest (reel.template/v1)",
+  "description": "A reusable, content-free scene type owned by Reel Engine. Its params are a JSON Schema that scene parameters must satisfy after bindings are resolved.",
+  "type": "object",
+  "required": ["contract", "id", "version", "kind", "title", "entry", "themes", "params", "duration", "license"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "contract": { "const": "reel.template/v1" },
+    "id": { "$ref": "common.schema.json#/$defs/templateId" },
+    "version": { "$ref": "common.schema.json#/$defs/semver" },
+    "kind": {
+      "description": "Rendering technology. canvas2d is the default for CPU-only production.",
+      "enum": ["canvas2d", "webgl", "three"]
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "entry": { "description": "ES module implementing the template, relative to the template folder.", "$ref": "common.schema.json#/$defs/relativePath" },
+    "themes": {
+      "description": "Compatible theme ids, or [\"*\"] for any theme.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "oneOf": [{ "const": "*" }, { "$ref": "common.schema.json#/$defs/slug" }] }
+    },
+    "params": {
+      "description": "JSON Schema (draft 2020-12) of the scene params, with type object at the top.",
+      "type": "object",
+      "required": ["type"],
+      "properties": { "type": { "const": "object" } }
+    },
+    "duration": {
+      "type": "object",
+      "required": ["fit"],
+      "additionalProperties": false,
+      "properties": {
+        "fit": { "description": "anchor = stretches to the scene span; fixed = needs exactly 'seconds'.", "enum": ["anchor", "fixed"] },
+        "min": { "type": "number", "minimum": 0 },
+        "max": { "type": "number", "exclusiveMinimum": 0 },
+        "seconds": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "allOf": [{ "if": { "properties": { "fit": { "const": "fixed" } } }, "then": { "required": ["seconds"] } }]
+    },
+    "emits": {
+      "description": "Sound event types the template can emit (mapped to foley by the theme).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
+    "cues": {
+      "description": "Cue actions the template understands (scene.cues[].action).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
+    "texts": { "description": "Reports on-screen texts for the reading-time check.", "type": "boolean", "default": true },
+    "assets": {
+      "description": "Files the template itself ships (fonts, textures), each with provenance, licence and hash; paths relative to the template folder.",
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/asset" }
+    },
+    "license": {
+      "description": "Licence of the template code itself.",
+      "$ref": "common.schema.json#/$defs/license"
+    },
+    "author": { "type": "string" }
+  }
+}
