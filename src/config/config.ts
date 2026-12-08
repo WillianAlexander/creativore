@@ -20,9 +20,30 @@ export interface EngineConfig {
     defaultVoices: Record<string, Record<string, string>>;
   };
   process: { defaultTimeoutMs: number; maxOutputBytes: number };
+  audio: AudioDefaults;
   /** Files that contributed to this config, in merge order. */
   sources: string[];
 }
+
+export interface AudioDefaults {
+  sampleRate: 48000;
+  targetLufs: number;
+  truePeak: number;
+  aacBitrate: string;
+  /** Narration bus level (RMS of speech), dBFS. */
+  voiceRmsDb: number;
+  /** Music bed level relative to the narration, dB. */
+  musicLevelDb: number;
+  /** Effects level relative to the narration, dB. */
+  sfxLevelDb: number;
+  ducking: { amountDb: number; attack: number; release: number };
+  defaultMusicPreset: string;
+}
+
+const AUDIO_DEFAULTS: AudioDefaults = {
+  sampleRate: 48000, targetLufs: -14, truePeak: -1, aacBitrate: '192k', voiceRmsDb: -20, musicLevelDb: -14, sfxLevelDb: -16,
+  ducking: { amountDb: -9, attack: 0.08, release: 0.6 }, defaultMusicPreset: 'ambient-pad',
+};
 
 type Json = Record<string, unknown>;
 
@@ -175,6 +196,12 @@ export function loadConfig(configFile: string, env: NodeJS.ProcessEnv = process.
       whisperModel: req<string>(merged, ['voice', 'whisperModel'], 'string', f),
       defaultVoices: isObject(get(merged, ['voice', 'defaultVoices'])) ? (get(merged, ['voice', 'defaultVoices']) as Record<string, Record<string, string>>) : {},
     },
+    audio: (() => {
+      const a = (isObject(get(merged, ['audio'])) ? get(merged, ['audio']) : {}) as Partial<AudioDefaults>;
+      const out = { ...AUDIO_DEFAULTS, ...a, ducking: { ...AUDIO_DEFAULTS.ducking, ...(a.ducking ?? {}) }, sampleRate: 48000 as const };
+      if (out.truePeak > 0 || out.targetLufs > -5) throw new EngineError('CONFIG_INVALID', `${f}: audio.truePeak must be ≤ 0 and audio.targetLufs a loudness target in LUFS`);
+      return out;
+    })(),
     process: {
       defaultTimeoutMs: req<number>(merged, ['process', 'defaultTimeoutMs'], 'number', f),
       maxOutputBytes: req<number>(merged, ['process', 'maxOutputBytes'], 'number', f),

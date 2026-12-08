@@ -60,7 +60,7 @@ export interface Project {
   title: string;
   description?: string;
   language: string;
-  output: { width: number; height: number; fps: number; grain?: number; loudness?: number; container?: 'mp4' };
+  output: { width: number; height: number; fps: number; grain?: number; loudness?: number; truePeak?: number; container?: 'mp4' };
   theme: string;
   voice: {
     provider: 'kokoro' | 'edge' | 'file';
@@ -71,7 +71,8 @@ export interface Project {
     trimSilence?: boolean;
     asr?: { enabled?: boolean; model?: string; policy?: 'fail' | 'warn' | 'off' };
   };
-  music?: { preset: string; bpm?: number; key?: string; level?: number; duck?: number };
+  music?: { preset: string; bpm?: number; key?: string; level?: number; duck?: number; asset?: string; seed?: number };
+  audio?: { sfx?: { enabled?: boolean; level?: number }; ducking?: { enabled?: boolean; attack?: number; release?: number } };
   subtitles?: { burnIn?: boolean; srt?: boolean; maxRows?: number; maxCharsPerRow?: number };
   timing?: {
     sectionLead?: number; lineGap?: number; sectionTail?: number; endHold?: number;

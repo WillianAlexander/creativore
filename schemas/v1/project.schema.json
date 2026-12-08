@@ -27,6 +27,7 @@
         "fps": { "enum": [24, 25, 30, 50, 60] },
         "grain": { "type": "number", "minimum": 0, "maximum": 10, "default": 0 },
         "loudness": { "description": "Integrated loudness target, LUFS.", "type": "number", "minimum": -30, "maximum": -9, "default": -14 },
+        "truePeak": { "description": "True-peak ceiling, dBTP.", "type": "number", "minimum": -9, "maximum": 0, "default": -1 },
         "container": { "const": "mp4", "default": "mp4" }
       }
     },
@@ -65,7 +66,30 @@
         "bpm": { "type": "number", "minimum": 40, "maximum": 220 },
         "key": { "type": "string" },
         "level": { "description": "Music level relative to voice, dB.", "type": "number", "minimum": -40, "maximum": 0 },
-        "duck": { "description": "Extra attenuation under voice, dB.", "type": "number", "minimum": -30, "maximum": 0 }
+        "duck": { "description": "Extra attenuation under voice, dB.", "type": "number", "minimum": -30, "maximum": 0 },
+        "asset": { "description": "Audio asset used as the music bed instead of a generated preset.", "$ref": "common.schema.json#/$defs/slug" },
+        "seed": { "description": "Seed for generated music (variations of the same preset).", "type": "integer", "minimum": 0 }
+      }
+    },
+    "audio": {
+      "description": "Sound design settings (phase 4). All optional; engine defaults apply.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sfx": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "enabled": { "type": "boolean" }, "level": { "description": "Effects level relative to the voice, dB.", "type": "number", "minimum": -40, "maximum": 0 } }
+        },
+        "ducking": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "attack": { "description": "Seconds to duck when speech starts.", "type": "number", "minimum": 0.005, "maximum": 2 },
+            "release": { "description": "Seconds to recover after speech.", "type": "number", "minimum": 0.02, "maximum": 5 }
+          }
+        }
       }
     },
     "subtitles": {

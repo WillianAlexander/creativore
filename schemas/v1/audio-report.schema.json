@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/audio-report.schema.json",
+  "title": "Reel Engine audio report (reel.audioreport/v1) \u2014 engine-generated",
+  "description": "Processing and quality report of one audio build: inputs with hashes, cache key, stems and their levels, ducking measurement, mastering passes, delivered files and QC checks.",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "engine",
+    "cacheKey",
+    "cached",
+    "inputs",
+    "stems",
+    "ducking",
+    "mastering",
+    "outputs",
+    "qc",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "reel.audioreport/v1"
+    },
+    "project": {
+      "$ref": "common.schema.json#/$defs/slug"
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "version",
+        "audio"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "integer"
+        },
+        "ffmpeg": {
+          "type": "string"
+        }
+      }
+    },
+    "cacheKey": {
+      "$ref": "common.schema.json#/$defs/sha256"
+    },
+    "cached": {
+      "type": "boolean"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "narration",
+              "music",
+              "sfx"
+            ]
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "origin": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "stems": {
+      "type": "object"
+    },
+    "ducking": {
+      "type": "object"
+    },
+    "mastering": {
+      "type": "object"
+    },
+    "outputs": {
+      "type": "object"
+    },
+    "qc": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "value": {},
+          "limit": {}
+        }
+      }
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "timings": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/audio-timeline.schema.json",
+  "title": "Reel Engine audio timeline (reel.audiotimeline/v1) \u2014 engine-generated",
+  "description": "Every sound placed on the film's time axis: narration clips, the music bed and effects from scene events, with gains and the ducking and mastering settings. Input of the mixer; with the registry hashes it is the mix cache key.",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "sampleRate",
+    "dur",
+    "tracks",
+    "buses",
+    "ducking",
+    "master"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "reel.audiotimeline/v1"
+    },
+    "project": {
+      "$ref": "common.schema.json#/$defs/slug"
+    },
+    "sampleRate": {
+      "const": 48000
+    },
+    "dur": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "bus",
+          "source",
+          "at",
+          "gainDb"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bus": {
+            "enum": [
+              "narration",
+              "music",
+              "sfx"
+            ]
+          },
+          "source": {
+            "description": "Audio registry id.",
+            "type": "string"
+          },
+          "at": {
+            "type": "number",
+            "minimum": 0
+          },
+          "gainDb": {
+            "type": "number",
+            "minimum": -80,
+            "maximum": 24
+          },
+          "pan": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          },
+          "fadeIn": {
+            "type": "number",
+            "minimum": 0
+          },
+          "fadeOut": {
+            "type": "number",
+            "minimum": 0
+          },
+          "until": {
+            "description": "Stop (with fadeOut) at this time; music beds loop or cut to it.",
+            "type": "number",
+            "minimum": 0
+          },
+          "event": {
+            "description": "Scene event that triggered an effect.",
+            "type": "object",
+            "required": [
+              "type",
+              "t"
+            ],
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "t": {
+                "type": "number"
+              },
+              "scene": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "buses": {
+      "type": "object",
+      "required": [
+        "narration",
+        "music",
+        "sfx"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "narration": {
+          "type": "object",
+          "required": [
+            "targetRmsDb"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "targetRmsDb": {
+              "type": "number"
+            },
+            "compress": {
+              "type": "boolean"
+            }
+          }
+        },
+        "music": {
+          "type": "object",
+          "required": [
+            "levelDb"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "levelDb": {
+              "description": "Relative to the narration level.",
+              "type": "number"
+            }
+          }
+        },
+        "sfx": {
+          "type": "object",
+          "required": [
+            "levelDb",
+            "enabled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "levelDb": {
+              "type": "number"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "ducking": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "amountDb",
+        "attack",
+        "release"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "amountDb": {
+          "type": "number",
+          "maximum": 0
+        },
+        "attack": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "release": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "master": {
+      "type": "object",
+      "required": [
+        "targetLufs",
+        "truePeak",
+        "aacBitrate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "targetLufs": {
+          "type": "number"
+        },
+        "truePeak": {
+          "type": "number"
+        },
+        "aacBitrate": {
+          "type": "string",
+          "pattern": "^\\d+k$"
+        }
+      }
+    }
+  }
+}

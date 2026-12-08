@@ -37,12 +37,33 @@
     "fallbackProvider": "edge",
     "whisperModel": "small",
     "defaultVoices": {
-      "kokoro": { "es": "em_alex", "en": "af_bella" },
-      "edge": { "es": "es-ES-AlvaroNeural", "en": "en-US-AndrewNeural" }
+      "kokoro": {
+        "es": "em_alex",
+        "en": "af_bella"
+      },
+      "edge": {
+        "es": "es-ES-AlvaroNeural",
+        "en": "en-US-AndrewNeural"
+      }
     }
   },
   "process": {
     "defaultTimeoutMs": 600000,
     "maxOutputBytes": 4194304
+  },
+  "audio": {
+    "sampleRate": 48000,
+    "targetLufs": -14,
+    "truePeak": -1,
+    "aacBitrate": "192k",
+    "voiceRmsDb": -20,
+    "musicLevelDb": -14,
+    "sfxLevelDb": -16,
+    "ducking": {
+      "amountDb": -9,
+      "attack": 0.08,
+      "release": 0.6
+    },
+    "defaultMusicPreset": "ambient-pad"
   }
 }

@@ -11,6 +11,7 @@ import { LemoRenderer } from '../render/lemo.js';
 import { projectDirFor, stageProject } from '../stage/stage-project.js';
 import { TemplateRegistry } from '../templates/registry.js';
 import { runVoice } from '../voice/pipeline.js';
+import { runAudio } from '../audio/pipeline.js';
 import { EngineError } from '../shared/errors.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
 
@@ -23,6 +24,7 @@ usage:
   reel templates [--json] [--templates <dir>]             list registered templates
   reel voice <project> [--provider kokoro|edge|file] [--no-asr] [--force] [--json]
                                                          narration audio, speech check, voice timeline and SRT
+  reel audio <project> [--force] [--json]                  mix narration, music and effects; master to WAV + AAC; QC report
   reel stage <project> [--out <dir>] [--templates <dir>] [--timing auto|voice|estimate] [--json]
                                                          validate, resolve and write a runnable stage folder (no render)
   reel preview <project> --at <t,t,…> [--out <dir>] [--templates <dir>] [--timing auto|voice|estimate] [--json]
@@ -123,6 +125,29 @@ async function main(argv: string[]): Promise<number> {
       }
       return res.ok ? 0 : 1;
     }
+    case 'audio': {
+      const configArg = takeValue(args, '--config');
+      const force = takeFlag(args, '--force');
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', 'audio needs a project folder or id');
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      const res = await runAudio(cfg, target, { force });
+      const r = res.report;
+      if (json) process.stdout.write(JSON.stringify({ ok: res.ok, audioDir: res.audioDir ?? null, report: r ?? null, issues: res.issues }, null, 2) + '\n');
+      else {
+        const out = [`${res.ok ? 'AUDIO OK' : 'AUDIO FAILED'} ${r?.project ?? ''}${res.audioDir ? ` → ${res.audioDir}` : ''}${r?.cached ? ' (cached)' : ''}`];
+        if (r) {
+          const f = (r.mastering as { final: { master: { integrated: number; truePeak: number }; aac: { integrated: number; truePeak: number } } }).final;
+          out.push(`master ${f.master.integrated} LUFS / ${f.master.truePeak} dBTP · AAC ${f.aac.integrated} LUFS / ${f.aac.truePeak} dBTP · ducking ${JSON.stringify((r.ducking as { measuredDb: unknown }).measuredDb)} dB`);
+          for (const c of r.qc) out.push(`  ${c.status.toUpperCase().padEnd(4)} ${c.id.padEnd(15)} ${c.detail}`);
+          out.push(`outputs: ${Object.values(r.outputs).map(o => o.file).join(', ')}`);
+        }
+        if (res.issues.length) out.push('', formatIssues(res.issues));
+        process.stdout.write(out.join('\n') + '\n');
+      }
+      return res.ok ? 0 : 1;
+    }
     case 'stage':
     case 'preview': {
       const configArg = takeValue(args, '--config');
@@ -173,7 +198,7 @@ async function main(argv: string[]): Promise<number> {
       return st.resolve.ok && (!rc || rc.ok) ? 0 : 1;
     }
     default:
-      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, voice, stage, preview; see reel --help');
+      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, voice, audio, stage, preview; see reel --help');
   }
 }
 
