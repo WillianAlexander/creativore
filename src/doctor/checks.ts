@@ -74,8 +74,8 @@ export async function checkPython(cfg: EngineConfig): Promise<CheckResult> {
   const candidates: Array<[string, string[]]> = cfg.tools.python !== 'auto'
     ? [[cfg.tools.python, ['--version']]]
     : isWin
-      ? [['py', ['-3.12', '--version']], ['py', ['-3.13', '--version']], ['py', ['-3.11', '--version']], ['python', ['--version']], ['python3', ['--version']]]
-      : [['python3.12', ['--version']], ['python3.13', ['--version']], ['python3.11', ['--version']], ['python3', ['--version']], ['python', ['--version']]];
+      ? [['py', ['-3.12', '--version']], ['python', ['--version']], ['python3', ['--version']]]
+      : [['python3.12', ['--version']], ['python3', ['--version']], ['python', ['--version']]];
   const seen: string[] = [];
   let fallback: CheckResult | null = null;
   for (const [exe, args] of candidates) {
@@ -88,7 +88,9 @@ export async function checkPython(cfg: EngineConfig): Promise<CheckResult> {
     }
     fallback ??= { id: 'python', title: 'Python', status: 'warn', version: t.version, path: t.path ?? exe, detail: '' };
   }
-  const hint = `install Python 3.12 (kokoro-onnx needs ${cfg.requirements.python})`;
+  const hint = isWin
+    ? `the engine pins Python ${cfg.requirements.python}: unpack the python 3.12 NuGet package into .tools/win/python312 and set tools.python in engine.local.json (win32)`
+    : `the engine pins Python ${cfg.requirements.python}: install python3.12 (or set tools.python / REEL_PYTHON)`;
   if (fallback) return { ...fallback, detail: `no Python in ${cfg.requirements.python}; found: ${seen.join(', ')}`, hint, data: { seen } };
   return { id: 'python', title: 'Python', status: 'fail', detail: 'no Python interpreter found', hint };
 }
@@ -146,6 +148,10 @@ export async function checkLemoVenv(cfg: EngineConfig, info: LemoInfo): Promise<
   const voice = ['kokoro_onnx', 'edge_tts', 'faster_whisper'];
   const missingCore = core.filter(m => !parsed.modules[m]);
   const missingVoice = voice.filter(m => !parsed.modules[m]);
+  const pyv = parseVersion(parsed.python);
+  if (pyv && !satisfies(pyv, cfg.requirements.python)) {
+    return { ...base, status: 'fail', path: info.venv.python ?? undefined, version: parsed.python, detail: `venv uses Python ${parsed.python}; the engine pins ${cfg.requirements.python}`, hint: `recreate the venv with Python 3.12 (README: Lemo Python environments)` };
+  }
   const status: CheckStatus = missingCore.length ? 'fail' : missingVoice.length ? 'warn' : 'ok';
   const detail = missingCore.length
     ? `core packages missing: ${missingCore.join(', ')}`
