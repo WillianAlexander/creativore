@@ -1,0 +1,53 @@
+{
+  "$schema": "../../schemas/v1/project.schema.json",
+  "contract": "reel.project/v1",
+  "id": "demo-neutral",
+  "title": "Breve historia de la inteligencia artificial",
+  "description": "Reference project for the neutral explainer theme: one scene per template, bindings, an asset, cues and transitions.",
+  "language": "es-ES",
+  "output": { "width": 1920, "height": 1080, "fps": 24 },
+  "theme": "neutral",
+  "voice": { "provider": "kokoro", "voice": "em_alex", "lang": "es", "fallback": "edge" },
+  "subtitles": { "burnIn": true, "srt": true, "maxRows": 2 },
+  "timing": { "sectionLead": 1.0, "lineGap": 0.5, "sectionTail": 0.8, "endHold": 1.5 },
+  "sections": [
+    { "id": "intro", "title": "Introducción" },
+    { "id": "momentos", "title": "Momentos clave" },
+    { "id": "historia", "title": "Línea de tiempo" },
+    { "id": "dato", "title": "Un dato" }
+  ],
+  "narration": [
+    { "id": "i1", "section": "intro", "text": "¿Pueden pensar las máquinas?" },
+    { "id": "i2", "section": "intro", "text": "Esta es la historia de cómo intentamos construir una mente." },
+    { "id": "m1", "section": "momentos", "text": "Todo empezó con una pregunta de Alan Turing." },
+    { "id": "m2", "section": "momentos", "text": "Siguió un taller en Dartmouth que le dio nombre." },
+    { "id": "m3", "section": "momentos", "text": "Y llegaron décadas de avances e inviernos." },
+    { "id": "h1", "section": "historia", "text": "Del test de Turing a los Transformers pasaron casi setenta años." },
+    { "id": "h2", "section": "historia", "text": "El último salto cambió cómo usamos los ordenadores." },
+    { "id": "d1", "section": "dato", "text": "En solo cinco días, un millón de personas ya conversaban con una IA." }
+  ],
+  "content": {
+    "kicker": "Reel Engine · demo",
+    "title": "Breve historia de la IA",
+    "subtitle": "De la pregunta de Turing a los modelos de lenguaje",
+    "points": ["1950 · Turing propone su test", "1956 · Dartmouth bautiza la disciplina", "1974–1993 · Dos inviernos de la IA"],
+    "milestones": [
+      { "year": 1950, "label": "Test de Turing" },
+      { "year": 1956, "label": "Dartmouth" },
+      { "year": 1997, "label": "Deep Blue" },
+      { "year": 2012, "label": "AlexNet" },
+      { "year": 2017, "label": "Transformer" }
+    ],
+    "users": 1000000
+  },
+  "assets": [
+    {
+      "id": "logo",
+      "type": "svg",
+      "path": "assets/logo.svg",
+      "sha256": "93d04b54046a879762334f0259c0137966c0a2412c594ca44af79cfd844b4a77",
+      "license": { "id": "LicenseRef-Own" },
+      "source": { "kind": "own", "author": "Reel Engine" }
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "../../schemas/v1/scenes.schema.json",
+  "contract": "reel.scenes/v1",
+  "project": "demo-neutral",
+  "scenes": [
+    {
+      "id": "portada",
+      "section": "intro",
+      "template": "explainer.title@^1.0.0",
+      "params": { "kicker": { "$bind": "content.kicker" }, "title": { "$bind": "content.title" }, "subtitle": { "$bind": "content.subtitle" }, "logo": { "$asset": "logo" } },
+      "camera": { "move": "push", "zoom": [1, 1.04] },
+      "transition": { "in": "fade", "out": "fade", "duration": 0.5 },
+      "cues": [{ "at": "i2", "action": "emphasize" }]
+    },
+    {
+      "id": "momentos",
+      "section": "momentos",
+      "template": "explainer.bullets@^1.0.0",
+      "params": { "kicker": "Momentos clave", "heading": "Tres hitos que definieron la IA", "items": { "$bind": "content.points" } },
+      "transition": { "in": "wipe", "out": "fade" },
+      "cues": [{ "at": "m2", "action": "next-item" }, { "at": "m3", "action": "next-item" }]
+    },
+    {
+      "id": "linea",
+      "section": "historia",
+      "template": "explainer.timeline@^1.0.0",
+      "params": { "heading": "Setenta años en cinco momentos", "events": { "$bind": "content.milestones" }, "highlight": 2017 },
+      "camera": { "move": "pan" },
+      "transition": { "in": "fade", "out": "fade" },
+      "cues": [{ "at": "h2", "action": "highlight" }]
+    },
+    {
+      "id": "dato",
+      "section": "dato",
+      "template": "explainer.stat@^1.0.0",
+      "params": { "value": { "$bind": "content.users" }, "label": "usuarios en cinco días", "caption": "ChatGPT, diciembre de 2022", "format": "es" },
+      "transition": { "in": "fade", "out": "fade", "duration": 0.8 }
+    }
+  ]
+}

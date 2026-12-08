@@ -2,7 +2,7 @@
 
 Local audiovisual production engine: JSON projects + reusable templates, rendered with [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) as an external production library. Design: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-**Status: phase 1 (contracts).** Commands: `reel doctor`, `reel validate`.
+**Status: phase 2 (runtime, templates, scene resolution).** Commands: `reel doctor`, `reel validate`, `reel templates`, `reel stage`, `reel preview`. No MP4 or audio yet.
 
 ## Requirements
 
@@ -71,6 +71,16 @@ node dist/src/cli/reel.js validate tests/fixtures/projects/explainer-demo --temp
 ```
 Exit codes: `0` valid (warnings allowed) · `1` invalid · `2` usage/config error.
 
+## Run a project (phase 2)
+
+```powershell
+node dist/src/cli/reel.js templates                              # registered templates
+node dist/src/cli/reel.js validate demo-neutral                  # contracts + references
+node dist/src/cli/reel.js stage demo-neutral                     # → build/demo-neutral/stage (runnable page)
+node dist/src/cli/reel.js preview demo-neutral --at 1,10,24      # stills + events + reading check via Lemo
+```
+The stage folder honours the page contract (`window.READY`, `DUR`, `EV`, `TEXTS(t)`, `render(t)`), so any renderer can open it. Writing templates: [docs/TEMPLATE-API.md](docs/TEMPLATE-API.md). Themes: `themes/<id>/theme.json` (`reel.theme/v1`).
+
 ## Layout
 
 ```
@@ -86,7 +96,17 @@ reel-engine/
   src/doctor/checks.ts          environment checks
   src/doctor/doctor.ts          report + formatting
   src/shared/                   errors, versions, meta
-  schemas/v1/                   JSON Schemas (common, project, scenes, template)
+  schemas/v1/                   JSON Schemas (common, project, scenes, template, theme, timeline, resolved)
+  templates/                    engine-owned templates (explainer.title, .bullets, .timeline, .stat)
+  themes/neutral/               neutral theme + Inter font (OFL)
+  projects/demo-neutral/        reference project for the runtime
+  src/templates/                Template Registry (multi-root discovery, lookup by version range)
+  src/themes/                   theme loading and checks
+  src/timeline/                 provisional timeline estimate (phase 3 adds voice timing)
+  src/scenes/                   Scene Resolver → reel.resolved/v1
+  src/stage/                    Stager (runnable page folder) and CLI glue
+  src/runtime/                  browser player + pure core (template API types)
+  src/render/                   Renderer abstraction + Lemo adapter (stills, events, readcheck)
   src/contracts/                registry/versioning, types, validation, anchors, bindings, assets, templates
   tests/                        node:test suites + fixtures/ (templates, projects)
 ```

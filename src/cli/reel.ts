@@ -1,11 +1,15 @@
 #!/usr/bin/env node
-// reel CLI. Phase 0 implements `doctor` only; later phases add validate / prepare / run / preview / status.
+// reel CLI: doctor, validate, templates, stage, preview. Later phases add prepare / run / status.
 // Exit codes: 0 ready (warnings allowed) · 1 a check failed · 2 usage or configuration error.
 import path from 'node:path';
 import { findConfigFile, loadConfig } from '../config/config.js';
 import { formatValidation } from '../contracts/format.js';
 import { validateProject } from '../contracts/validate.js';
 import { formatDoctor, runDoctor } from '../doctor/doctor.js';
+import { formatIssues } from '../contracts/format.js';
+import { LemoRenderer } from '../render/lemo.js';
+import { projectDirFor, stageProject } from '../stage/stage-project.js';
+import { TemplateRegistry } from '../templates/registry.js';
 import { EngineError } from '../shared/errors.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
 
@@ -15,6 +19,11 @@ usage:
   reel doctor [--json] [--config <engine.config.json>]   check Node, FFmpeg, ffprobe, Python, Lemo-Opuscar, Chromium, models
   reel validate <project-dir|project-id> [--json] [--templates <dir>] [--config <file>]
                                                          validate project.json + scenes.json and every cross-reference
+  reel templates [--json] [--templates <dir>]             list registered templates
+  reel stage <project> [--out <dir>] [--templates <dir>] [--json]
+                                                         validate, resolve and write a runnable stage folder (no render)
+  reel preview <project> --at <t,t,…> [--out <dir>] [--templates <dir>] [--json]
+                                                         stage, then render stills + events + reading check with Lemo
   reel --version
   reel --help
 
@@ -67,7 +76,7 @@ async function main(argv: string[]): Promise<number> {
       const file = findConfigFile(process.cwd(), configArg);
       const cfg = loadConfig(file);
       // a bare id (no path separator) refers to <paths.projects>/<id>
-      const dir = /[\\/]/.test(target) || target === '.' ? path.resolve(target) : path.join(cfg.paths.projects, target);
+      const dir = projectDirFor(cfg, target);
       const report = await validateProject(dir, {
         templatesDir: templatesArg ? path.resolve(templatesArg) : cfg.paths.templates,
         themesDir: cfg.paths.themes,
@@ -76,8 +85,66 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(json ? JSON.stringify(report, null, 2) + '\n' : formatValidation(report) + '\n');
       return report.ok ? 0 : 1;
     }
+    case 'templates': {
+      const configArg = takeValue(args, '--config');
+      const extra = takeValue(args, '--templates');
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      const reg = await TemplateRegistry.discover([...(extra ? [path.resolve(extra)] : []), cfg.paths.templates]);
+      const list = reg.list();
+      if (json) process.stdout.write(JSON.stringify({ templates: list, issues: reg.issues }, null, 2) + '\n');
+      else process.stdout.write(list.map(t => `${t.valid ? '  ' : '! '}${t.id.padEnd(26)} ${t.version.padEnd(8)} ${t.kind.padEnd(9)} api ${t.api}  ${t.title}`).join('\n') + '\n');
+      return reg.issues.some(i => i.severity === 'error') ? 1 : 0;
+    }
+    case 'stage':
+    case 'preview': {
+      const configArg = takeValue(args, '--config');
+      const extra = takeValue(args, '--templates');
+      const out = takeValue(args, '--out');
+      const at = cmd === 'preview' ? takeValue(args, '--at') : undefined;
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', `${cmd} needs a project folder or id`);
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      if (cmd === 'preview' && !at) throw new EngineError('USAGE', 'preview needs --at <seconds,seconds,…>');
+      const times = at ? at.split(',').map(Number) : [];
+      if (times.some(t => !Number.isFinite(t) || t < 0)) throw new EngineError('USAGE', '--at takes non-negative seconds separated by commas');
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      const st = await stageProject(cfg, target, { templateRoots: extra ? [path.resolve(extra)] : [], ...(cmd === 'stage' && out ? { out } : {}) });
+      const summary: Record<string, unknown> = {
+        ok: st.resolve.ok,
+        project: st.resolve.project?.id ?? null,
+        stageDir: st.stageDir,
+        dur: st.resolve.resolved?.dur ?? null,
+        timelineSource: st.resolve.resolved?.timelineSource ?? null,
+        scenes: st.resolve.resolved?.scenes.map(s => ({ id: s.id, template: `${s.template.id}@${s.template.version}`, t0: s.t0, t1: s.t1 })) ?? [],
+        files: st.manifest?.files.length ?? 0,
+        issues: st.resolve.issues,
+      };
+      if (st.stageDir && cmd === 'preview') {
+        const r = LemoRenderer.fromConfig(cfg);
+        const size = { width: st.resolve.resolved!.output.width, height: st.resolve.resolved!.output.height };
+        const stillsDir = path.resolve(out ?? path.join(path.dirname(st.stageDir), 'preview'));
+        summary.stills = await r.stills(st.stageDir, times, stillsDir, size);
+        const ev = await r.exportEvents(st.stageDir, size);
+        summary.events = { dur: ev.dur, count: ev.ev.length, types: [...new Set(ev.ev.map(e => e.type))].sort() };
+        summary.readcheck = await r.readcheck(st.stageDir, size);
+      }
+      if (json) process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
+      else {
+        const lines = [`${st.resolve.ok ? 'STAGED' : 'NOT STAGED'} ${summary.project ?? ''} → ${st.stageDir ?? '-'}`];
+        if (st.resolve.resolved) lines.push(`dur ${st.resolve.resolved.dur} s (${st.resolve.resolved.timelineSource}) · ${st.resolve.resolved.scenes.length} scenes · ${summary.files} files`);
+        for (const s of (summary.scenes as Array<{ id: string; template: string; t0: number; t1: number }>)) lines.push(`  ${String(s.t0).padStart(7)} → ${String(s.t1).padStart(7)}  ${s.id.padEnd(18)} ${s.template}`);
+        if (st.resolve.issues.length) lines.push('', formatIssues(st.resolve.issues));
+        if (summary.stills) lines.push('', 'stills:', ...(summary.stills as string[]).map(f => `  ${f}`));
+        if (summary.events) lines.push(`events: ${JSON.stringify(summary.events)}`);
+        if (summary.readcheck) lines.push(`readcheck: ${(summary.readcheck as { ok: boolean }).ok ? 'OK' : 'FAIL'}`);
+        process.stdout.write(lines.join('\n') + '\n');
+      }
+      const rc = summary.readcheck as { ok: boolean } | undefined;
+      return st.resolve.ok && (!rc || rc.ok) ? 0 : 1;
+    }
     default:
-      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate; see reel --help');
+      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, stage, preview; see reel --help');
   }
 }
 

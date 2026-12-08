@@ -1,5 +1,10 @@
 // Human-readable rendering of a ValidationReport (the --json output is the report itself).
+import type { Issue } from './issues.js';
 import type { ValidationReport } from './validate.js';
+
+export function formatIssues(issues: Issue[]): string {
+  return issues.map(i => `${i.severity === 'error' ? 'ERROR' : 'WARN '} ${i.code.padEnd(28)} ${i.file}${i.pointer ? '#' + i.pointer : ''}\n      ${i.message}`).join('\n');
+}
 
 export function formatValidation(r: ValidationReport): string {
   const lines = [

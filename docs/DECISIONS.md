@@ -91,3 +91,41 @@ Architecture decision records for Reel Engine. Each entry: context, decision, co
 
 ## ADR-018 · `reel validate`
 - **Decision:** `reel validate <project-dir|project-id> [--json] [--templates <dir>] [--config <file>]`. A bare id resolves to `<paths.projects>/<id>`. Exit 0 valid (warnings allowed), 1 invalid, 2 usage/config error. `--json` prints the `ValidationReport`. Unknown theme ids are a warning until the theme contract exists (phase 2).
+
+## ADR-019 · Template API v1 (browser module contract)
+- **Decision:** a template module exports `default { api: 1, create(ctx) }`; `create` returns `{ render(g, t), events?(), texts?(t) }`. The context gives resolved params, scene-local cues, frame size and scale, a theme API (scaled styles, fonts, palette, case), asset URLs/images, and deterministic helpers (`seg`, `ease`, `rng`, `measure`, `wrap`, `cue`). Full reference: `docs/TEMPLATE-API.md`.
+- **Why:** templates stay small and content-free; the player owns cross-cutting concerns (background, camera, transitions, subtitles, event collection, text box mapping), so every template gets them consistently.
+- **Manifest:** optional `"api": 1` added to `reel.template/v1` (additive, existing manifests remain valid). The registry refuses templates whose api the runtime does not implement (`TEMPLATE_API`).
+
+## ADR-020 · Theme contract `reel.theme/v1` and the neutral theme
+- **Decision:** themes live in `themes/<id>/theme.json`: palette (5 required keys + free names), fonts (each backed by a font asset with licence and sha256), typography keys (`display`, `heading`, `body`, `caption` required; free extras), layout, subtitle style, motion defaults and an event→foley map for phase 4. Every family used by typography must be shipped (`THEME_FONT_UNDECLARED`): system fonts differ between Windows and Linux and would break pixel reproducibility.
+- **Neutral theme:** off-white background, near-black text, one blue accent, Inter (OFL-1.1, variable 100–900, downloaded from google/fonts with URL, date and hash recorded).
+- **Validation:** `reel validate` keeps reporting an unknown theme as a warning (v1 compatibility); resolving requires it (`THEME_UNKNOWN` error).
+
+## ADR-021 · Engine-generated contracts: timeline, resolved, stage
+- **Decision:** `reel.timeline/v1` (section/line times + subtitle cues, `source: estimate|voice`), `reel.resolved/v1` (what the player runs: absolute scene times, resolved params, stage-relative template/theme/asset paths, subtitles, output) and `stage.json` (`reel.stage/v1`: file list with sha256). The resolver validates its own output against the schema; a failure is an engine bug (`RESOLVED_INVALID`).
+- **Phase 2 timeline:** estimated from text length (2.6 words/s + punctuation pauses, `say` used when present). Phase 3 supplies measured voice timelines through the same `ResolveOptions.timeline` input; nothing else changes.
+- **Times only known after resolution** are checked there: `SCENE_EMPTY`, `SCENE_OVERLAP`, `SCENE_GAP_TIME`, template duration hints (`SCENE_TOO_SHORT/LONG`, `SCENE_FIXED_DURATION`, warnings). This closes the gap noted in ADR-014.
+
+## ADR-022 · Runtime player written in TypeScript, independent of Lemo's browser code
+- **Decision:** `src/runtime/core.ts` (pure logic: scheduling, transitions, camera, events, wrapping, theme API, template API types) and `src/runtime/player.ts` (DOM glue) compile with the engine (`lib: DOM` added to tsconfig) to `dist/src/runtime/`, which the stager copies. The player does not import `/core/lib.js` or any other Lemo page code.
+- **Why:** the renderer abstraction must be able to replace Lemo; Lemo is used only as a process-level renderer honouring the generic page contract (`READY`, `DUR`, `EV`, `TEXTS`, `render`). The pure core is unit-tested in Node.
+- **Semantics:** one scene at a time (scenes tile the film); transitions `fade` (alpha), `wipe` (left-to-right clip), `cut`; the CRT names `redraw`/`afterglow` from v1 map to fade. Camera = zoom about a focus point, optional pan (`focusTo`). Text boxes are mapped through the camera and ids are scoped per scene (`<scene>/<id>`). A template error in `create` becomes a page error so renderers fail instead of producing blank frames (tested).
+
+## ADR-023 · Stager: copies, refuses foreign folders, records hashes
+- **Decision:** the stage folder contains `index.html`, `runtime/`, only the templates used, the theme, the project's declared assets (under `project/`) and `data/`. Files are copied (no symlinks: Lemo's static server checks paths lexically, and copies behave the same on Windows, WSL and Docker). An existing target must be empty or a previous stage (`stage.json` present); anything else is refused untouched. Identical inputs produce identical file hashes (tested), which phase 5 can use as cache keys.
+
+## ADR-024 · Renderer abstraction with a Lemo adapter (no video yet)
+- **Decision:** `Renderer { stills, exportEvents, readcheck }` with `capabilities.video = false` in this phase. `LemoRenderer` runs `core/render/still.mjs`, `events.mjs`, `readcheck.mjs` with the library as working directory and the stage as the "film" folder, through the shell-free process runner. Outputs go to the stage or a requested folder; nothing is written in the library (the integration test checks `git status` of the library afterwards).
+- **Cross-OS finding:** the library's `node_modules` (pure-JS `playwright-core`) works from Windows and Linux; the Chromium headless shell is per-OS in each user's Playwright cache (both present at revision 1243). On Linux, `LD_LIBRARY_PATH` from `tools/env.sh` supplies `libnss3`/`libnspr4`.
+- **CLI:** `reel templates`, `reel stage <project>`, `reel preview <project> --at t,t,…` (stage + stills + events + reading check).
+
+## ADR-025 · Neutral explainer templates (first family)
+- **Decision:** four Canvas 2D templates, all `api 1`, MIT, any theme: `explainer.title` (kicker, title with accent rule, subtitle, optional logo asset; cue `emphasize`), `explainer.bullets` (heading + ≤ 6 items revealed on `next-item` cues or evenly), `explainer.timeline` (axis, 2–8 events alternating above/below, highlight by param or `highlight` cue), `explainer.stat` (count-up number with locale-independent formatting `en`/`es`). Each reports texts for the reading check and declares its events (`whoosh`, `tick`, `pop`).
+- **Tests:** a Node harness runs every template against a recording canvas and checks determinism, events inside the scene, declared event types and text boxes inside the frame; the integration test renders them in Chromium.
+
+## ADR-026 · Native review (RDD) of phase 1 not executed
+- **What happened:** after the phase-1 commits, `gentle_review assess` (workspace `reel-engine`, range `3a5f827..500aa79`) reported `reviewDue: true` (native risk high; signal `process_boundary` in `src/cli/reel.ts`). The ordinary START was blocked twice by input rules (an abbreviated base commit is refused; the full id was then used) and finally stopped with the provider's terminal transition **`managed_assets_outdated`**, whose only continuation is running `gentle-ai sync` (Gentle AI 4.4.0, `C:\Users\MAT-PROGRAM1\.pi\agent\npm\node_modules\gentle-pi\.gentle-ai\v4.4.0\gentle-ai.exe sync`).
+- **Why it was not run:** `gentle-ai sync` rewrites the review harness's managed assets **outside this project** (in the user profile). The session rule is to ask before writing outside the project, and the user had not authorised it. `gentle-ai review mode status` (read-only) shows RDD `on (decided by default)`, with no global or clone-local setting.
+- **Status:** the phase-1 range is **unreviewed** by the native reviewer; it is covered only by the writer's own tests (89 then). No dependency was added to the engine for review purposes.
+- **To unblock (user's decision):** run `gentle-ai sync` once, then re-run the review for the pending ranges; or disable RDD for this clone with `gentle-ai review mode disable --scope clone`.
