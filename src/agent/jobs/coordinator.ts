@@ -96,7 +96,16 @@ export class Coordinator {
       await this.refreshQueue();
       return result;
     }
-    if (state.state === 'running' || state.state === 'interrupted') throw error('ILLEGAL_TRANSITION', 'not available before 7.3');
+    if (state.state === 'running') {
+      const result = await this.store.transition(id, 'cancelling', { expectedRevision: state.revision, actor: 'cancel', source: 'local-cli', reason: null, requestId: null });
+      await this.refreshQueue();
+      return result;
+    }
+    if (state.state === 'interrupted') {
+      const result = await this.store.transition(id, 'cancelled', { expectedRevision: state.revision, actor: 'cancel', source: 'local-cli', reason: null, requestId: null });
+      await this.refreshQueue();
+      return result;
+    }
     throw error('JOB_TERMINAL', `job in terminal state ${state.state} cannot be cancelled`);
   }
 

@@ -11,6 +11,7 @@ import { AgentError } from '../src/agent/errors.js';
 import { canonicalSha256 } from '../src/agent/store/canonical.js';
 import { validateDocument } from '../src/contracts/registry.js';
 import { validateJob } from '../src/agent/jobs/validate.js';
+import { acquireLease } from '../src/agent/exec/lease.js';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const fixture = fs.readFileSync(path.join(root, 'tests/fixtures/agent/job.json'), 'utf8');
@@ -171,6 +172,47 @@ test('environment validator is the 7.1 validator and canonical manifest hashing 
   const reversed = Object.fromEntries(Object.entries(manifest).reverse());
   assert.equal(canonicalSha256(reversed), first);
   assert.equal(validateJob(manifest, config, root, 'fixture').ok, true);
+});
+
+test('cancel running preserves execution and lease bytes while transitioning to cancelling', async () => {
+  const ctx = setup();
+  try {
+    await submit(ctx.coordinator);
+    const store = new JobStore({ home: ctx.home, lockWaitMs: 100 });
+    const ready = (await store.read('orbit-test')).state!;
+    const lease = acquireLease(path.join(ctx.home, 'jobs/orbit-test'), { jobId: 'orbit-test', attempt: 1, startRevision: ready.revision, executionId: 'execution-running' });
+    const running = await store.transition('orbit-test', 'running', { expectedRevision: ready.revision, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution: { leaseId: lease.leaseId, executionId: lease.executionId, attempt: 1, startedAt: new Date().toISOString(), artifactsSha256: null } });
+    const leasePath = path.join(ctx.home, 'jobs/orbit-test/execution.lease');
+    const beforeLease = fs.readFileSync(leasePath);
+    const cancelling = await ctx.coordinator.cancel('orbit-test');
+    assert.equal(cancelling.state, 'cancelling');
+    assert.equal(cancelling.revision, running.revision + 1);
+    assert.deepEqual(cancelling.execution, running.execution);
+    assert.deepEqual(fs.readFileSync(leasePath), beforeLease);
+    const events = fs.readFileSync(path.join(ctx.home, 'jobs/orbit-test/events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(events.at(-1).from, 'running');
+    assert.equal(events.at(-1).to, 'cancelling');
+    assert.equal(events.at(-1).actor.source, 'local-cli');
+  } finally { ctx.close(); }
+});
+
+test('cancel interrupted transitions to cancelled and preserves execution history', async () => {
+  const ctx = setup();
+  try {
+    await submit(ctx.coordinator);
+    const store = new JobStore({ home: ctx.home, lockWaitMs: 100 });
+    const ready = (await store.read('orbit-test')).state!;
+    const execution = { leaseId: 'lease-interrupted', executionId: 'execution-interrupted', attempt: 1, startedAt: new Date().toISOString(), artifactsSha256: null };
+    const running = await store.transition('orbit-test', 'running', { expectedRevision: ready.revision, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution });
+    const interrupted = await store.transition('orbit-test', 'interrupted', { expectedRevision: running.revision, actor: 'executor', source: 'local-cli', reason: 'test interruption', requestId: null });
+    const cancelled = await ctx.coordinator.cancel('orbit-test');
+    assert.equal(cancelled.state, 'cancelled');
+    assert.deepEqual(cancelled.execution, interrupted.execution);
+    assert.equal(fs.existsSync(path.join(ctx.home, 'jobs/orbit-test/execution.lease')), false);
+    const events = fs.readFileSync(path.join(ctx.home, 'jobs/orbit-test/events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.slice(-2).map(event => [event.from, event.to]), [['running', 'interrupted'], ['interrupted', 'cancelled']]);
+    assert.equal(events.at(-1).actor.source, 'local-cli');
+  } finally { ctx.close(); }
 });
 
 test('late validation and concurrent real process submits serialize', async () => {
