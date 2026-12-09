@@ -24,6 +24,8 @@ export interface RunOptions {
   onLine?: (stream: 'stdout' | 'stderr', line: string) => void;
   /** Grace period between the polite kill and the forced kill on POSIX. */
   killGraceMs?: number;
+  /** Called once with the child's PID right after it started; never called when it could not start. Errors it throws are ignored. */
+  onSpawn?: (pid: number) => void;
 }
 
 export interface RunResult {
@@ -142,6 +144,13 @@ export function runProcess(command: string, args: readonly string[] = [], opts: 
         durationMs: Date.now() - started, timedOut: false, aborted: false, spawnError: { code: err.code ?? 'SPAWN', message: err.message }, ok: false,
       });
       return;
+    }
+    if (child.pid !== undefined && opts.onSpawn) {
+      try {
+        opts.onSpawn(child.pid);
+      } catch {
+        /* the callback is informational; the process keeps being supervised */
+      }
     }
 
     const out = new TailBuffer(max);
