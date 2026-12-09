@@ -103,6 +103,24 @@ node dist/src/cli/reel.js report demo-neutral         # production report; compl
 
 Each stage is reused when its identity (inputs, config, stage version, tool versions, dependency output hashes) and its output hashes still match: changing only the music rebuilds audio, mux and QC but not the render; changing a scene's text re-renders but reuses the audio; moving a cue rebuilds both. Delivery: H.264 CRF 18 yuv420p BT.709 (or `output.video: "copy"`), the mastered AAC copied bit-exact, selectable `mov_text` subtitles plus the `.srt`. State and records: `build/<id>/production/` (`state.json`, `report.json`).
 
+## Local Render Agent (phase 7.1)
+
+`reel-agent` is a separate local CLI for hardware/Blender diagnostics and declarative job-manifest validation. It does not render jobs in phase 7.1; rendering and job execution are not implemented yet.
+
+```powershell
+node dist/src/agent/cli.js doctor --verify
+node dist/src/agent/cli.js capabilities
+node dist/src/agent/cli.js job validate tests/fixtures/agent/job.json
+```
+
+```sh
+node dist/src/agent/cli.js doctor --verify
+node dist/src/agent/cli.js capabilities --json
+node dist/src/agent/cli.js job validate tests/fixtures/agent/job.json --json
+```
+
+`doctor --verify` verifies Blender backends and saves `<home>/capabilities.json`; `doctor` without verification reuses a fresh cached result, or exits 0 when Blender is okay while noting that rendering capability is not verified. `capabilities` reports the saved report's freshness. `job validate` only validates a job manifest (PNG sequences only) and never writes files. Home defaults to `%LOCALAPPDATA%\\ReelEngine\\Agent` on Windows and `$XDG_DATA_HOME/reel-engine/agent` (fallback `~/.local/share/reel-engine/agent`) on Linux; `REEL_AGENT_HOME` overrides these defaults. Relative configured homes resolve from the repository root. Exit codes: `0` usable/valid, `1` failed diagnosis, missing report, or invalid job, `2` usage/configuration error. A failed GPU backend does not fail the global diagnosis when CPU is verified.
+
 ## Run the steps one by one
 
 ```powershell
