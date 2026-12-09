@@ -2,7 +2,7 @@
 
 Local audiovisual production engine: JSON projects + reusable templates, rendered with [Lemo-Opuscar](https://github.com/lemomo-ai/lemo-opuscar) as an external production library. Design: [ARCHITECTURE.md](ARCHITECTURE.md). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-**Status: phase 4 (audio engine).** Commands: `reel doctor`, `reel validate`, `reel templates`, `reel voice`, `reel audio`, `reel stage`, `reel preview`. No final MP4 packaging yet.
+**Status: phase 5 (orchestrator, stage cache, MP4).** First complete, reproducible flow: project manifests → verified MP4.
 
 ## Requirements
 
@@ -85,7 +85,25 @@ node dist/src/cli/reel.js validate tests/fixtures/projects/explainer-demo --temp
 ```
 Exit codes: `0` valid (warnings allowed) · `1` invalid · `2` usage/config error.
 
-## Run a project
+## Produce a video
+
+```powershell
+node dist/src/cli/reel.js produce demo-neutral        # prepare + run → out/demo-neutral/demo-neutral.mp4 (+ SRT, poster, qc.json, production.json)
+node dist/src/cli/reel.js status demo-neutral         # each stage: status, up to date or why it must run
+node dist/src/cli/reel.js report demo-neutral         # production report; complete only after the final QC passes
+```
+
+| Command | What it does |
+|---|---|
+| `reel prepare <p> [--force [stage,…]]` | `validate → voice → stage`; writes `build/<id>/production/prepare.lock.json` |
+| `reel run <p> [--stage <id>] [--force [stage,…]]` | `render`, `audio` (independent), `mux`, `qc`, `finalize`; resumes from the first stage that is not up to date; refuses (`PREPARE_STALE`) if prepared data changed; never re-runs prepare stages |
+| `reel produce <p> [--force [stage,…]]` | prepare + run |
+| `reel status <p>` / `reel report <p>` | state per stage (`pending/running/completed/failed/skipped`), reasons, times; final report |
+| `reel qc <p>` | final audiovisual QC of the current MP4 |
+
+Each stage is reused when its identity (inputs, config, stage version, tool versions, dependency output hashes) and its output hashes still match: changing only the music rebuilds audio, mux and QC but not the render; changing a scene's text re-renders but reuses the audio; moving a cue rebuilds both. Delivery: H.264 CRF 18 yuv420p BT.709 (or `output.video: "copy"`), the mastered AAC copied bit-exact, selectable `mov_text` subtitles plus the `.srt`. State and records: `build/<id>/production/` (`state.json`, `report.json`).
+
+## Run the steps one by one
 
 ```powershell
 node dist/src/cli/reel.js templates                              # registered templates
