@@ -96,7 +96,9 @@ export function writeStage(r: ResolveResult, outDir: string): StageManifest {
   copyTree(rt, path.join(dir, STAGE_PATHS.runtime), rel => /^(player|core)\.js$/.test(rel));
   for (const t of r.templates) copyTree(t.dir, path.join(dir, STAGE_PATHS.templates, t.manifest.id));
   copyTree(r.theme.dir, path.join(dir, STAGE_PATHS.themes, r.theme.manifest.id));
-  for (const a of r.project.assets ?? []) {
+  // only the assets the scenes use (resolved.assets); others (music, recordings) stay out of the visual stage
+  const used = new Set(r.resolved.assets.map(a => a.id));
+  for (const a of (r.project.assets ?? []).filter(x => used.has(x.id))) {
     const dst = path.join(dir, STAGE_PATHS.project, a.path);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(path.join(r.projectDir, a.path), dst);

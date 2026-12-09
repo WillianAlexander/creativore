@@ -203,3 +203,29 @@ test('stage refuses a non-empty folder that is not a previous stage, and leaves 
 test('stage refuses an unresolved project', async () => {
   assert.throws(() => writeStage({ ok: false, issues: [], templates: [] } as unknown as ResolveResult, os.tmpdir()), /did not resolve/);
 });
+
+test('only assets referenced by scenes reach resolved.json and the stage; changing an unused asset leaves the stage identical', async () => {
+  const t = tempDemo();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-stage-assets-'));
+  try {
+    fs.writeFileSync(path.join(t.dir, 'assets', 'bed.wav'), Buffer.from('RIFF-not-really-audio-1'));
+    const shaOf = (f: string) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+    t.project.assets.push({ id: 'bed', type: 'audio', path: 'assets/bed.wav', sha256: shaOf(path.join(t.dir, 'assets', 'bed.wav')), license: { id: 'LicenseRef-Own' }, source: { kind: 'own' } });
+    t.project.music = { preset: 'asset', asset: 'bed' };
+    t.save();
+    const r1 = await resolve(t.dir);
+    assert.equal(r1.ok, true, JSON.stringify(r1.issues));
+    assert.deepEqual(r1.resolved!.assets.map(a => a.id), ['logo'], 'only the logo is used by a scene');
+    const m1 = writeStage(r1, path.join(out, 's1'));
+    assert.ok(!m1.files.some(f => f.path.includes('bed.wav')), 'music is not copied into the stage');
+    // change only the music file
+    fs.writeFileSync(path.join(t.dir, 'assets', 'bed.wav'), Buffer.from('RIFF-not-really-audio-2'));
+    t.project.assets[1].sha256 = shaOf(path.join(t.dir, 'assets', 'bed.wav'));
+    t.save();
+    const m2 = writeStage(await resolve(t.dir), path.join(out, 's2'));
+    assert.deepEqual(m2.files, m1.files, 'stage bytes identical → the render stays valid');
+  } finally {
+    t.done();
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});

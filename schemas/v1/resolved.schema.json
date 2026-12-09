@@ -103,7 +103,7 @@
       }
     },
     "assets": {
-      "description": "Project assets copied into the stage, by id.",
+      "description": "Project assets referenced by scenes ($asset), copied into the stage. Assets used only by audio (music, recordings) are not listed.",
       "type": "array",
       "items": {
         "type": "object",

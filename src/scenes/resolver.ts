@@ -111,6 +111,8 @@ export async function resolveProject(projectDir: string, opts: ResolveOptions): 
 
   const used = new Map<string, LoadedTemplate>();
   const scenes: ResolvedScene[] = [];
+  // only assets the scenes reference reach the stage (music and effects belong to the audio pipeline)
+  const referenced = new Set<string>();
   const transitionDefault = theme.manifest.motion?.transition ?? 0.5;
   scenesDoc.scenes.forEach((scene, i) => {
     const lookup = opts.templates.get(scene.template);
@@ -134,6 +136,7 @@ export async function resolveProject(projectDir: string, opts: ResolveOptions): 
 
     const r = resolveParams(scene.params ?? {}, project.content as JsonObject | undefined, stageAssets);
     for (const pr of r.problems) issues.error(pr.code, SCENES_FILE, ptr('scenes', i, 'params') + pr.pointer, pr.message);
+    for (const a of r.assetRefs) referenced.add(a);
     const cues = (scene.cues ?? []).map(c => ({ t: round(anchorTime(parseAnchor(c.at)!, sec, lineTimes) - t0), action: c.action, ...(c.target ? { target: c.target } : {}) }));
     const tr = scene.transition ?? {};
     scenes.push({
@@ -183,7 +186,7 @@ export async function resolveProject(projectDir: string, opts: ResolveOptions): 
     theme: { id: theme.manifest.id, version: theme.manifest.version, path: `${STAGE_PATHS.themes}/${theme.manifest.id}` },
     scenes,
     subtitles: timeline.subtitles,
-    assets: [...stageAssets.values()].map(a => ({ id: a.id, type: a.type, path: a.path })),
+    assets: [...stageAssets.values()].filter(a => referenced.has(a.id)).map(a => ({ id: a.id, type: a.type, path: a.path })),
   };
   const rv = schemaValidator('resolved', 1);
   if (!rv(resolved)) {
