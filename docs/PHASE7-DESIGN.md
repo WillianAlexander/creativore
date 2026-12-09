@@ -1,6 +1,6 @@
 # Phase 7 design — Local Render Agent
 
-Status: increment 7.1 implemented and approved (contracts, CLI, Blender diagnostics, capability detection). Increment 7.2 (Local Coordinator and Job State Manager, section 8) is designed and approved, not implemented. 7.3+ (executor, execution lease, resume, artifacts) are not designed in detail.
+Status: increment 7.1 implemented and approved (contracts, CLI, Blender diagnostics, capability detection). Increment 7.2 (Local Coordinator and Job State Manager, section 8) is implemented. Increment 7.3 (Blender Execution Engine, section 9) is approved.
 
 ## 1. Purpose and limits
 
@@ -205,7 +205,74 @@ Reception and both validation levels; idempotency (same manifest reformatted, co
 
 1. docs (this section, ADR-055). 2. contracts + registry entries + tests. 3. store primitives (atomic write, RFC 8785, path guard, locks) + tests incl. multi-process. 4. state machine + job store (record, state, event chain, transitions, idempotent create) + tests. 5. coordinator (submit with validation, cancel, queue index, status, recover) + concurrency and crash tests. 6. CLI + README + tests.
 
-## 9. Tests
+## 9. Increment 7.3 — Blender Execution Engine (approved)
+
+Scope: run `ready` jobs with Blender headless, Cycles CPU only, through the pinned template `reference-orbit@1` (`experiments/phase6-blender/blender/scene.py`, unchanged); progress, logs, cancellation, timeouts, PNG validation, safe publication, recovery of interrupted executions and an explicit `job resume`. Not in 7.3: GPU or Eevee jobs (refused), MP4 (outside the agent), cloud, 7.4.
+
+### 9.1 Execution lease vs job lock
+
+| | `job.lock` | execution lease |
+|---|---|---|
+| File | `jobs/<id>/job.lock` | `jobs/<id>/execution.lease` (`reel.agentlease/v1`) |
+| Meaning | one short read-modify-write of state + events | ownership of one execution while Blender works |
+| Held for | milliseconds | the whole render |
+| Needed by `cancel` | yes (briefly) | **no** |
+
+Order, never assuming atomicity between the lease and `state.json`: (1) create the lease with `wx` (fails → another executor owns it, exit 3); (2) `ready → running` as a compare-and-set on the revision, recording `state.execution = { leaseId, executionId, attempt, startedAt }`; if the CAS fails, remove only our own lease; (3) after spawning Blender, rewrite our lease atomically to add the child; (4) on finishing, **write the terminal (or `interrupted`) state first, then remove the lease**. Every window between those writes is a state `recover` can classify (9.6).
+
+### 9.2 Identity
+
+Executor identity: instanceId, PID, hostname, platform, processStart, time. Each attempt has a unique `executionId`; each lease a `leaseId`. Blender receives the execution id as extra arguments (`--reel-execution <executionId>`, ignored by `scene.py`) and in its run-file name, so the marker is visible in its command line (`/proc/<pid>/cmdline`, CIM `CommandLine`). The child record holds PID, processStart (Linux `/proc` start time, Windows CIM `CreationDate`), hostname, marker and start time.
+
+A child is **verified-live** only if it exists, its start time equals the recorded one and its command line contains the marker. A PID that exists with another start time is a reused PID: the original is gone and the new process is never touched. Missing or unreadable information → `unknown` → nothing is killed or changed. Only verified-live children are killed (Windows `taskkill /pid N /T /F`, POSIX process-group `SIGTERM` then `SIGKILL`).
+
+**Windows limitation (documented, to be measured, not declared solved):** Blender is not inside a Job Object, so if the executor dies Blender keeps running; `taskkill /T` walks the tree from a live parent, so descendants of a process whose parent already disappeared are not reached through that parent. The 7.3 tests kill the executor for real on Windows and Linux and report what survives.
+
+### 9.3 Backend gate
+
+Before claiming, the executor requires fresh capabilities (fingerprint equal to the machine) with Cycles CPU verified, `ext.blender.engine = "cycles"`, `device = "cpu"` and the template sha unchanged. `verified-gpu` or Eevee → `BACKEND_UNSUPPORTED_BY_TEMPLATE`; a missing or stale verification → `BACKEND_UNAVAILABLE`. In both cases the job **stays `ready`** and the reason is reported (no transition). A failure during the render is `failed`; there is never a silent fallback.
+
+### 9.4 Supervision
+
+Run file `work/attempt-<n>/run-<executionId>.json` (profile, `ext` with `threads` from `executor.threads`, frames, `outDir`, executionId). Log to `logs/blender-<n>.log` (kept). For each `REEL_FRAME n` the executor validates the PNG (signature, IHDR size, IEND), appends `{ n, sha256, bytes }` to `frames.jsonl` and rewrites `progress.json` atomically (`reel.agentprogress/v1`: attempt, leaseId, currentFrame, totalFrames, completedFrames, lastFrameAt, updatedAt). Progress is informational: `state.json` and `events.jsonl` stay the only truth. Limits: global timeout = `limits.timeoutSec` → `RENDER_TIMEOUT`; no new frame for `executor.stallSec` (900 s) → `RENDER_STALLED`; output over `limits.maxOutputMb` → `OUTPUT_LIMIT`; Blender exit ≠ 0 → `RENDER_FAILED`; invalid frame → `FRAMES_INVALID`; all `failed`. RAM monitoring is off by default.
+
+Cancellation: `cancel` writes `running → cancelling` under `job.lock`; the executor checks the state after every frame and every `executor.pollMs` (1000 ms), aborts the runner (tree kill), then writes `cancelling → cancelled` and removes its lease. Ctrl-C/SIGTERM on the executor stops Blender the same way and writes `running → interrupted`.
+
+### 9.5 Publication
+
+1. every expected frame validated and matching `frames.jsonl`; 2. write `work/attempt-<n>/artifacts.json`; 3. rename the attempt folder to `artifacts/.publish-<executionId>` (hidden, never a result); 4. rename it to `artifacts/result` only if `artifacts/result` does not exist (never overwritten; else `PUBLISH_CONFLICT`); 5. `running → succeeded` with `execution.artifactsSha256`; 6. remove the lease; 7. remove leftovers, keep `logs/`. A result counts as finished only if the job is `succeeded`, `artifacts/result/artifacts.json` (`reel.agentartifacts/v1`) is valid, its executionId equals the state's and every frame re-hashes. An interruption at any step leaves a state that `recover` turns into `interrupted` (never `succeeded`); `job resume` then lets the next run finish the publication after verifying it.
+
+### 9.6 Recovery additions
+
+| Lease / state | Executor | Child | Action |
+|---|---|---|---|
+| lease, state `running` (same leaseId) | live | — | untouched |
+| | unknown | — | report |
+| | dead | verified-live | kill tree, wait until gone (bounded), then `running → interrupted` |
+| | dead | dead or none | `running → interrupted` |
+| | dead | unknown | report, untouched |
+| lease, state `cancelling` from running | dead | dead/none (after kill if verified-live) | `cancelling → cancelled` |
+| lease, state terminal or `interrupted` | dead | dead/none | remove the lease (crash after the terminal write) |
+| lease, state `ready` | dead | none | remove the lease (crash between lease and CAS) |
+| state `running` without lease, or leaseId mismatch | — | — | `INTEGRITY_FAILED`, report |
+
+### 9.7 Resume
+
+`job resume <id>` is explicit and only accepts `interrupted`. It compares the last attempt's identity (`reel.agentattempt/v1`: manifest sha, template id/version/sha, Blender version/hash, backend, profile, ext) with the current one and re-validates every reusable frame (PNG + sha equal to its `frames.jsonl` line), then `interrupted → ready` with the plan in the event. The next `job run` starts attempt n+1 and copies only the verified frames of a compatible attempt (or finishes a complete `.publish-*`/`result` of the same identity without re-rendering). Incompatible identity → a fresh attempt; frames of different identities are never mixed. A missing or stale capability verification blocks the run as in 9.3.
+
+### 9.8 Contracts and configuration (additive)
+
+New: `reel.agentlease/v1`, `reel.agentprogress/v1`, `reel.agentattempt/v1`, `reel.agentartifacts/v1`. Optional additions: `state.execution`, event `execution` and `actor.source: "executor"`, config `executor { threads 0, stallSec 900, pollMs 1000, keepWorkOnSuccess false, monitorRam false }`. A state written by 7.3 is not readable by 7.2 code (accepted). Transitions enabled: `ready → running`, `running → succeeded | failed | interrupted` (executor), `running → cancelling` (cancel), `cancelling → cancelled` (executor, recover), `running → interrupted` (recover), `interrupted → ready | failed` (resume), `interrupted → cancelled` (cancel).
+
+### 9.9 Process Runner change
+
+One additive option, `onSpawn(pid)`, called once right after a successful spawn. Verified by a differential test of the existing runner behaviour.
+
+### 9.10 CLI
+
+`job run [--once] [<id>]`, `job resume <id>`, `artifacts verify <id>`, `job status` with progress; exit 0 succeeded, 1 failed / cancelled / not runnable / integrity, 2 usage, 3 lease or lock held.
+
+## 10. Tests
 
 - Deterministic unit tests on both OS: parsers with recorded outputs (CIM JSON with one and several GPUs, `nvidia-smi` CSV, fake `/sys` trees, cgroup with and without limits), backend classification from recorded probe output (including "GPU detected, not verified"), Blender lookup order, configuration layering, home directory rules.
 - Contracts: a valid manifest; one test per security rule; validation writes nothing.
@@ -213,7 +280,7 @@ Reception and both validation levels; idempotency (same manifest reformatted, co
 - Real: `doctor --verify` with the `.tools/` Blender on both OS must verify Cycles CPU; skipped when Blender is missing.
 - Regression: phase 0–5 unit tests and a comparison of the emitted JavaScript for `src/` and `tests/`.
 
-## 10. Risks
+## 11. Risks
 
 - 7.2: `wx`, rename and `fsync` on NTFS seen from WSL (`/mnt/d`) behave differently from ext4 (tested explicitly); antivirus or indexer locks on Windows renames (bounded retries); a home on a network share is unsupported for locking; Windows has no cheap process start time, so pid reuse remains a small risk there; a renamed host makes its own locks `held-unknown`; event lines stay under 4 KB and are written with one call.
 - Security: manifest injection (closed schema, template allow-list), directory escape (slug ids; `realpath` checks in 7.2), resource exhaustion (agent limits), orphan Blender processes on cancel (runner tree kill). Scripts using `bpy` that are distributed may fall under Blender's GPL: check the repository licence before distribution.
