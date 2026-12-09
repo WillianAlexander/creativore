@@ -61,3 +61,36 @@ test('filesystem guards reject traversal, outside paths and symlink or junction 
     assert.throws(() => assertNoLinks(root, path.join(root, 'link', 'child')), { code: 'PATH_UNSAFE' });
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('directory renames retry transient Windows errors but never retry onto an existing target', async () => {
+  const { renameDirWithRetry } = await import('../src/agent/store/atomic.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-rename-'));
+  try {
+    const from = path.join(dir, 'from');
+    const to = path.join(dir, 'to');
+    fs.mkdirSync(from);
+    let calls = 0;
+    const flaky = (a: string, b: string): void => {
+      calls += 1;
+      if (calls <= 2) throw Object.assign(new Error('busy'), { code: 'EPERM' });
+      fs.renameSync(a, b);
+    };
+    renameDirWithRetry(from, to, flaky, 'win32');
+    assert.equal(calls, 3);
+    assert.equal(fs.existsSync(to), true);
+    assert.equal(fs.existsSync(from), false);
+    fs.mkdirSync(from);
+    let conflictCalls = 0;
+    const conflict = (): void => {
+      conflictCalls += 1;
+      throw Object.assign(new Error('exists'), { code: 'EPERM' });
+    };
+    assert.throws(() => renameDirWithRetry(from, to, conflict, 'win32'), { code: 'EPERM' });
+    assert.equal(conflictCalls, 1, 'an existing target is not retried');
+    let linuxCalls = 0;
+    assert.throws(() => renameDirWithRetry(from, path.join(dir, 'other'), () => { linuxCalls += 1; throw Object.assign(new Error('x'), { code: 'EPERM' }); }, 'linux'), { code: 'EPERM' });
+    assert.equal(linuxCalls, 1, 'no retry outside Windows');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

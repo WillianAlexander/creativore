@@ -10,7 +10,7 @@ import { TEMPLATE_REGISTRY, templateStatus } from '../src/agent/templates.js';
 import { snapshot } from './helpers.js';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
-const cfg = { contract: 'reel.agentconfig/v1' as const, home: null, blender: { path: null, requires: '>=4.5.0 <4.6.0' }, limits: { maxTimeoutSec: 7200, maxFrames: 2400, maxOutputMb: 20000, maxWidth: 3840, maxHeight: 2160, maxSamples: 4096 }, allowedEngines: ['cycles' as 'cycles'], verify: { backendTimeoutSec: 120, eeveeTimeoutSec: 120, listTimeoutSec: 60 } };
+const cfg = { contract: 'reel.agentconfig/v1' as const, home: null, blender: { path: null, requires: '>=4.5.0 <4.6.0' }, limits: { maxTimeoutSec: 7200, maxFrames: 2400, maxOutputMb: 20000, maxWidth: 3840, maxHeight: 2160, maxSamples: 4096 }, allowedEngines: ['cycles' as 'cycles'], verify: { backendTimeoutSec: 120, eeveeTimeoutSec: 120, listTimeoutSec: 60 }, executor: { threads: 0, stallSec: 900, pollMs: 1000, keepWorkOnSuccess: false, monitorRam: false } };
 const fixtures = path.join(root, 'tests', 'fixtures', 'agent');
 const fixture = (name: string): any => JSON.parse(fs.readFileSync(path.join(fixtures, name), 'utf8'));
 const validJob = () => fixture('job.json');
@@ -22,7 +22,8 @@ test('agent contracts validate fixtures and preserve every existing registry ent
   }
   // later increments may add kinds after these; the 7.1 ones must stay first and in this order
   const v72 = ['agentjobrecord', 'agentjobstate', 'agentjobevent', 'agentqueue', 'agentlock', 'agentcoordinator'];
-  assert.deepEqual(Object.keys(CONTRACTS), [...expected, 'agentconfig', 'agentjob', 'agentcapabilities', ...v72]);
+  const v73 = ['agentlease', 'agentprogress', 'agentattempt', 'agentartifacts'];
+  assert.deepEqual(Object.keys(CONTRACTS), [...expected, 'agentconfig', 'agentjob', 'agentcapabilities', ...v72, ...v73]);
   assert.deepEqual(compileParamsSchema({ type: 'object', properties: {}, additionalProperties: false }).error, null);
 });
 

@@ -5,5 +5,6 @@
   "limits": { "maxTimeoutSec": 7200, "maxFrames": 2400, "maxOutputMb": 20000, "maxWidth": 3840, "maxHeight": 2160, "maxSamples": 4096 },
   "allowedEngines": ["cycles"],
   "verify": { "backendTimeoutSec": 120, "eeveeTimeoutSec": 120, "listTimeoutSec": 60 },
-  "coordinator": { "lockWaitMs": 5000, "maxManifestBytes": 1048576 }
+  "coordinator": { "lockWaitMs": 5000, "maxManifestBytes": 1048576 },
+  "executor": { "threads": 0, "stallSec": 900, "pollMs": 1000, "keepWorkOnSuccess": false, "monitorRam": false }
 }

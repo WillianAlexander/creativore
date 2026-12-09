@@ -2,25 +2,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validateDocument } from '../../contracts/registry.js';
 import { AgentError } from '../errors.js';
-import { appendLine, writeFileAtomic } from '../store/atomic.js';
+import { appendLine, renameDirWithRetry, writeFileAtomic } from '../store/atomic.js';
 import { canonicalSha256 } from '../store/canonical.js';
 import { assertNoLinks, jobDirFor } from '../store/fsguard.js';
 import { currentIdentity } from '../store/identity.js';
 import { acquireLock, inspectLock } from '../store/lock.js';
-import { buildEvent, lineHash, readEvents, type JobClaim, type JobEvent } from './events.js';
-import { checkTransition, type JobStateName, type TransitionActor } from './states.js';
+import { buildEvent, lineHash, readEvents, type JobClaim, type JobEvent, type JobExecution } from './events.js';
+import { checkTransition, CURRENT_PHASE, type JobStateName, type TransitionActor } from './states.js';
 
 export interface JobRecord {
   contract: 'reel.agentjobrecord/v1'; id: string; receivedAt: string; source: 'local-cli' | 'remote'; requestId: string | null; manifestSha256: string; manifest: unknown;
 }
 export interface JobState {
-  contract: 'reel.agentjobstate/v1'; id: string; state: JobStateName; revision: number; lastEventSeq: number; lastEventHash: string; claim: JobClaim | null; error: { code: string; message: string; issues?: unknown[] } | null; createdAt: string; updatedAt: string; manifestSha256: string;
+  contract: 'reel.agentjobstate/v1'; id: string; state: JobStateName; revision: number; lastEventSeq: number; lastEventHash: string; claim: JobClaim | null; execution?: JobExecution | null; error: { code: string; message: string; issues?: unknown[] } | null; createdAt: string; updatedAt: string; manifestSha256: string;
 }
 export interface JobStoreOptions {
   home: string; lockWaitMs: number; identity?: ReturnType<typeof currentIdentity>; faults?: { afterEventAppend?: () => void };
 }
 export interface TransitionOptions {
-  expectedRevision: number; actor: TransitionActor; source: 'local-cli' | 'remote' | 'recover'; reason: string | null; requestId: string | null; claim?: JobClaim | null; error?: JobState['error'];
+  expectedRevision: number; actor: TransitionActor; source: 'local-cli' | 'remote' | 'recover'; reason: string | null; requestId: string | null; claim?: JobClaim | null; execution?: JobExecution | null; error?: JobState['error'];
 }
 export interface JobView {
   record: JobRecord | null; state: JobState | null; events: JobEvent[]; consistency: 'consistent' | 'write-in-progress' | 'state-behind' | 'inconsistent'; findings: Array<{ code: string; detail: string }>;
@@ -61,14 +61,14 @@ export class JobStore {
       for (const name of ['logs', 'work', 'artifacts']) fs.mkdirSync(path.join(stage, name));
       const now = new Date().toISOString();
       const record: JobRecord = { contract: 'reel.agentjobrecord/v1', id, receivedAt: now, source: options.source, requestId: options.requestId, manifestSha256, manifest };
-      const event: JobEvent = { contract: 'reel.agentjobevent/v1', seq: 1, at: now, op: 'received', from: null, to: 'queued', revision: 1, actor: { instanceId: this.identity.instanceId, pid: this.identity.pid, source: options.source }, requestId: options.requestId, reason: null, prev: '0'.repeat(64), claim: null, error: null };
+      const event: JobEvent = { contract: 'reel.agentjobevent/v1', seq: 1, at: now, op: 'received', from: null, to: 'queued', revision: 1, actor: { instanceId: this.identity.instanceId, pid: this.identity.pid, source: options.source }, requestId: options.requestId, reason: null, prev: '0'.repeat(64), claim: null, execution: null, error: null };
       const line = buildEvent(event);
-      const state: JobState = { contract: 'reel.agentjobstate/v1', id, state: 'queued', revision: 1, lastEventSeq: 1, lastEventHash: lineHash(line), claim: null, error: null, createdAt: now, updatedAt: now, manifestSha256 };
+      const state: JobState = { contract: 'reel.agentjobstate/v1', id, state: 'queued', revision: 1, lastEventSeq: 1, lastEventHash: lineHash(line), claim: null, execution: null, error: null, createdAt: now, updatedAt: now, manifestSha256 };
       this.writeDocument(path.join(stage, 'job.json'), record, 'agentjobrecord');
       appendLine(path.join(stage, 'events.jsonl'), line);
       this.writeDocument(path.join(stage, 'state.json'), state, 'agentjobstate');
       assertNoLinks(this.home, stage);
-      try { fs.renameSync(stage, dir); }
+      try { renameDirWithRetry(stage, dir); }
       catch (error) {
         if (!fs.existsSync(dir)) throw error;
         const existing = this.readRecord(dir);
@@ -88,17 +88,22 @@ export class JobStore {
     try {
       const state = this.readState(dir);
       if (state.revision !== options.expectedRevision) throw new AgentError('REVISION_CONFLICT', `expected revision ${options.expectedRevision}, found ${state.revision}`);
-      checkTransition(state.state, to, options.actor, { phase: '7.2' });
+      checkTransition(state.state, to, options.actor, { phase: CURRENT_PHASE });
       const revision = state.revision + 1;
       const claim = options.claim === undefined ? state.claim : options.claim;
       const nextClaim = to === 'validating' || (to === 'cancelling' && state.state === 'validating') ? claim : null;
       if ((to === 'validating' || (to === 'cancelling' && state.state === 'validating')) && !nextClaim) throw new AgentError('INTEGRITY_FAILED', `state ${to} requires a validation claim`);
+      if (to === 'running' && state.state === 'ready' && !options.execution) throw new AgentError('INTEGRITY_FAILED', 'state running requires an execution identity');
+      if (state.state === 'running' && !state.execution) throw new AgentError('INTEGRITY_FAILED', 'state running requires an execution identity');
+      if (to === 'cancelled' && options.actor === 'executor' && !state.execution) throw new AgentError('INTEGRITY_FAILED', 'executor cancellation requires an execution identity');
+      if (options.execution && state.execution && (options.execution.leaseId !== state.execution.leaseId || options.execution.executionId !== state.execution.executionId || options.execution.attempt !== state.execution.attempt || options.execution.startedAt !== state.execution.startedAt)) throw new AgentError('INTEGRITY_FAILED', 'execution identity cannot change during a transition');
+      const execution = to === 'running' && state.state === 'ready' ? options.execution! : options.execution ?? state.execution ?? null;
       const now = new Date().toISOString();
-      const event: JobEvent = { contract: 'reel.agentjobevent/v1', seq: revision, at: now, op: options.source === 'recover' ? 'recovered' : 'transition', from: state.state, to, revision, actor: { instanceId: this.identity.instanceId, pid: this.identity.pid, source: options.source }, requestId: options.requestId, reason: options.reason, prev: state.lastEventHash, claim: nextClaim, error: options.error ?? null };
+      const event: JobEvent = { contract: 'reel.agentjobevent/v1', seq: revision, at: now, op: options.source === 'recover' ? 'recovered' : 'transition', from: state.state, to, revision, actor: { instanceId: this.identity.instanceId, pid: this.identity.pid, source: options.actor === 'executor' ? 'executor' : options.source }, requestId: options.requestId, reason: options.reason, prev: state.lastEventHash, claim: nextClaim, execution, error: options.error ?? null };
       const line = buildEvent(event);
       appendLine(path.join(dir, 'events.jsonl'), line);
       this.faults?.afterEventAppend?.();
-      const next: JobState = { ...state, state: to, revision, lastEventSeq: revision, lastEventHash: lineHash(line), updatedAt: now, claim: nextClaim, error: options.error ?? null };
+      const next: JobState = { ...state, state: to, revision, lastEventSeq: revision, lastEventHash: lineHash(line), updatedAt: now, claim: nextClaim, execution, error: options.error ?? null };
       this.writeDocument(path.join(dir, 'state.json'), next, 'agentjobstate');
       return next;
     } finally { await lock.release(); }

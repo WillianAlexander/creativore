@@ -31,6 +31,25 @@ export function writeFileAtomic(file: string, data: string | Buffer): void {
   }
 }
 
+const TRANSIENT = ['EPERM', 'EBUSY', 'EACCES'];
+
+/**
+ * Renames a directory, retrying on Windows while antivirus or indexing briefly holds files inside it.
+ * An existing target is never retried: on Windows renaming onto a folder fails with EPERM, and callers treat that as a conflict.
+ */
+export function renameDirWithRetry(from: string, to: string, rename: (a: string, b: string) => void = fs.renameSync, platform = process.platform): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (platform !== 'win32' || !TRANSIENT.includes(code) || fs.existsSync(to) || attempt >= 9) throw error;
+      delay(20 + attempt * 20);
+    }
+  }
+}
+
 export function appendLine(file: string, line: string): void {
   if (line.includes('\n')) throw new Error('line must not contain a newline');
   const fd = fs.openSync(file, 'a');

@@ -13,6 +13,13 @@ export interface JobClaim {
   processStart: string | null;
   at: string;
 }
+export interface JobExecution {
+  leaseId: string;
+  executionId: string;
+  attempt: number;
+  startedAt: string;
+  artifactsSha256: string | null;
+}
 export interface JobEvent {
   contract: 'reel.agentjobevent/v1';
   seq: number;
@@ -21,11 +28,12 @@ export interface JobEvent {
   from: JobStateName | null;
   to: JobStateName;
   revision: number;
-  actor: { instanceId: string; pid: number; source: 'local-cli' | 'remote' | 'recover' };
+  actor: { instanceId: string; pid: number; source: 'local-cli' | 'remote' | 'recover' | 'executor' };
   requestId: string | null;
   reason: string | null;
   prev: string;
   claim: JobClaim | null;
+  execution?: JobExecution | null;
   error: { code: string; message: string; issues?: unknown[] } | null;
 }
 export interface EventRead {

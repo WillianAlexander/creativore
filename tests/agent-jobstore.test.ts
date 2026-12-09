@@ -163,6 +163,38 @@ test('read reports an invalid middle event line as an integrity finding', async 
   } finally { ctx.close(); }
 });
 
+test('execution transitions require and preserve execution identity across cancel and success', async () => {
+  const ctx = setup();
+  const execution = { leaseId: 'lease-1', executionId: 'execution-1', attempt: 1, startedAt: new Date().toISOString(), artifactsSha256: null };
+  try {
+    await ctx.store.create(manifest, manifestHash, { source: 'local-cli', requestId: null });
+    await ctx.store.transition('orbit-test', 'validating', { expectedRevision: 1, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null, claim });
+    await ctx.store.transition('orbit-test', 'ready', { expectedRevision: 2, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null });
+    await assert.rejects(ctx.store.transition('orbit-test', 'running', { expectedRevision: 3, actor: 'executor', source: 'local-cli', reason: null, requestId: null }), { code: 'INTEGRITY_FAILED' });
+    const running = await ctx.store.transition('orbit-test', 'running', { expectedRevision: 3, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution });
+    assert.deepEqual(running.execution, execution);
+    const cancelling = await ctx.store.transition('orbit-test', 'cancelling', { expectedRevision: 4, actor: 'cancel', source: 'local-cli', reason: null, requestId: null });
+    assert.deepEqual(cancelling.execution, execution);
+    const cancelled = await ctx.store.transition('orbit-test', 'cancelled', { expectedRevision: 5, actor: 'executor', source: 'local-cli', reason: null, requestId: null });
+    assert.deepEqual(cancelled.execution, execution);
+    const event = JSON.parse(fs.readFileSync(path.join(ctx.home, 'jobs', 'orbit-test', 'events.jsonl'), 'utf8').trimEnd().split('\n').at(-1)!);
+    assert.deepEqual(event.execution, execution);
+  } finally { ctx.close(); }
+});
+
+test('running to succeeded retains execution and permits artifacts hash', async () => {
+  const ctx = setup();
+  const execution = { leaseId: 'lease-2', executionId: 'execution-2', attempt: 2, startedAt: new Date().toISOString(), artifactsSha256: null };
+  try {
+    await ctx.store.create(manifest, manifestHash, { source: 'local-cli', requestId: null });
+    await ctx.store.transition('orbit-test', 'validating', { expectedRevision: 1, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null, claim });
+    await ctx.store.transition('orbit-test', 'ready', { expectedRevision: 2, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null });
+    await ctx.store.transition('orbit-test', 'running', { expectedRevision: 3, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution });
+    const succeeded = await ctx.store.transition('orbit-test', 'succeeded', { expectedRevision: 4, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution: { ...execution, artifactsSha256: 'a'.repeat(64) } });
+    assert.deepEqual(succeeded.execution, { ...execution, artifactsSha256: 'a'.repeat(64) });
+  } finally { ctx.close(); }
+});
+
 test('new store instance reads persisted state and list skips staging directories', async () => {
   const ctx = setup();
   try {

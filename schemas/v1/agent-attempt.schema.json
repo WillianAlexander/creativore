@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/agent-attempt.schema.json",
+  "title": "Reel Agent execution attempt v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["contract", "jobId", "attempt", "executionId", "leaseId", "identity", "startedAt", "endedAt", "outcome", "exitCode", "error", "reusedFrames", "renderedFrames"],
+  "properties": {
+    "contract": { "const": "reel.agentattempt/v1" },
+    "jobId": { "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/slug" },
+    "attempt": { "type": "integer", "minimum": 1 }, "executionId": { "type": "string", "minLength": 1 },
+    "leaseId": { "type": "string", "minLength": 1 }, "identity": { "$ref": "#/$defs/identity" },
+    "startedAt": { "type": "string", "format": "date-time" }, "endedAt": { "type": ["string", "null"], "format": "date-time" },
+    "outcome": { "enum": ["running", "succeeded", "failed", "cancelled", "interrupted"] },
+    "exitCode": { "type": ["integer", "null"] }, "error": { "type": ["object", "null"] },
+    "reusedFrames": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+    "renderedFrames": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+  },
+  "$defs": {
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["manifestSha256", "template", "blender", "backend", "profile", "ext"],
+      "properties": {
+        "manifestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "template": {
+          "type": "object", "additionalProperties": false, "required": ["id", "version", "sha256"],
+          "properties": { "id": { "type": "string", "minLength": 1 }, "version": { "type": "integer", "minimum": 1 }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        },
+        "blender": {
+          "type": "object", "additionalProperties": false, "required": ["version", "hash"],
+          "properties": { "version": { "type": "string", "minLength": 1 }, "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+        },
+        "backend": { "const": "CPU" }, "profile": { "type": "object", "minProperties": 1 }, "ext": { "type": "object", "minProperties": 1 }
+      }
+    }
+  }
+}

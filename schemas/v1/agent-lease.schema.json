@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/agent-lease.schema.json",
+  "title": "Reel Agent execution lease v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "jobId", "leaseId", "executionId", "attempt", "startRevision", "executor", "child", "createdAt"],
+  "properties": {
+    "contract": { "const": "reel.agentlease/v1" },
+    "jobId": { "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/slug" },
+    "leaseId": { "type": "string", "minLength": 1 },
+    "executionId": { "type": "string", "minLength": 1 },
+    "attempt": { "type": "integer", "minimum": 1 },
+    "startRevision": { "type": "integer", "minimum": 1 },
+    "executor": { "$ref": "#/$defs/executor" },
+    "child": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/child" }] },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "executor": {
+      "type": "object", "additionalProperties": false,
+      "required": ["instanceId", "pid", "hostname", "platform", "processStart", "at"],
+      "properties": {
+        "instanceId": { "type": "string", "minLength": 1 }, "pid": { "type": "integer", "minimum": 1 },
+        "hostname": { "type": "string", "minLength": 1 }, "platform": { "type": "string", "minLength": 1 },
+        "processStart": { "type": ["string", "null"] }, "at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "child": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pid", "processStart", "hostname", "marker", "startedAt"],
+      "properties": {
+        "pid": { "type": "integer", "minimum": 1 }, "processStart": { "type": ["string", "null"] },
+        "hostname": { "type": "string", "minLength": 1 }, "marker": { "type": "string", "minLength": 1 },
+        "startedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

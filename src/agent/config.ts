@@ -10,6 +10,7 @@ export interface AgentConfig {
   allowedEngines: Array<'cycles' | 'eevee'>;
   verify: { backendTimeoutSec: number; eeveeTimeoutSec: number; listTimeoutSec: number };
   coordinator?: { lockWaitMs: number; maxManifestBytes: number };
+  executor: { threads: number; stallSec: number; pollMs: number; keepWorkOnSuccess: boolean; monitorRam: boolean };
 }
 type Json = Record<string, unknown>;
 function isObject(value: unknown): value is Json { return typeof value === 'object' && value !== null && !Array.isArray(value); }
@@ -39,6 +40,8 @@ export function loadAgentConfig(options: { repoRoot: string; env?: NodeJS.Proces
   }
   const coordinator = isObject(merged.coordinator) ? merged.coordinator : {};
   merged.coordinator = { lockWaitMs: 5000, maxManifestBytes: 1048576, ...coordinator };
+  const executor = isObject(merged.executor) ? merged.executor : {};
+  merged.executor = { threads: 0, stallSec: 900, pollMs: 1000, keepWorkOnSuccess: false, monitorRam: false, ...executor };
   if (env.REEL_AGENT_HOME) merged.home = env.REEL_AGENT_HOME;
   if (env.REEL_AGENT_BLENDER) {
     if (!isObject(merged.blender)) merged.blender = {};

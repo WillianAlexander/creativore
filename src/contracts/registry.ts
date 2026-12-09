@@ -6,7 +6,7 @@ import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.
 import addFormatsModule from 'ajv-formats';
 import { IssueList, type Issue } from './issues.js';
 
-export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved' | 'voice' | 'audiotimeline' | 'audioreport' | 'production' | 'preparelock' | 'render' | 'mux' | 'finalqc' | 'productionreport' | 'agentconfig' | 'agentjob' | 'agentcapabilities' | 'agentjobrecord' | 'agentjobstate' | 'agentjobevent' | 'agentqueue' | 'agentlock' | 'agentcoordinator';
+export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved' | 'voice' | 'audiotimeline' | 'audioreport' | 'production' | 'preparelock' | 'render' | 'mux' | 'finalqc' | 'productionreport' | 'agentconfig' | 'agentjob' | 'agentcapabilities' | 'agentjobrecord' | 'agentjobstate' | 'agentjobevent' | 'agentqueue' | 'agentlock' | 'agentcoordinator' | 'agentlease' | 'agentprogress' | 'agentattempt' | 'agentartifacts';
 
 interface ContractSpec {
   /** Major versions this engine reads, newest last. */
@@ -39,6 +39,10 @@ export const CONTRACTS: Record<ContractKind, ContractSpec> = {
   agentqueue: { supported: [1], schemaFile: v => `v${v}/agent-queue.schema.json` },
   agentlock: { supported: [1], schemaFile: v => `v${v}/agent-lock.schema.json` },
   agentcoordinator: { supported: [1], schemaFile: v => `v${v}/agent-coordinator.schema.json` },
+  agentlease: { supported: [1], schemaFile: v => `v${v}/agent-lease.schema.json` },
+  agentprogress: { supported: [1], schemaFile: v => `v${v}/agent-progress.schema.json` },
+  agentattempt: { supported: [1], schemaFile: v => `v${v}/agent-attempt.schema.json` },
+  agentartifacts: { supported: [1], schemaFile: v => `v${v}/agent-artifacts.schema.json` },
 };
 
 /** Upgrades a document from major N to N+1. None exist yet: v1 is the first contract. */

@@ -32,10 +32,10 @@ test('7.2 schemas validate fixtures, reject unknown properties and targeted inva
   const invalidClaim = structuredClone(cases.agentjobstate.valid); invalidClaim.claim.pid = undefined;
   assert.equal(validateDocument(invalidClaim, 'agentjobstate', 'state.json').ok, false);
   for (const [kind, spec] of Object.entries(CONTRACTS)) {
-    if (kinds.includes(kind as typeof kinds[number])) continue;
+    if (kinds.includes(kind as typeof kinds[number]) || ['agentlease', 'agentprogress', 'agentattempt', 'agentartifacts'].includes(kind)) continue;
     assert.deepEqual(spec.supported, [1]);
   }
-  const oldKinds = Object.keys(CONTRACTS).filter(kind => !kinds.includes(kind as typeof kinds[number]));
+  const oldKinds = Object.keys(CONTRACTS).filter(kind => !kinds.includes(kind as typeof kinds[number]) && !['agentlease', 'agentprogress', 'agentattempt', 'agentartifacts'].includes(kind));
   assert.equal(oldKinds.length, 18);
 });
 

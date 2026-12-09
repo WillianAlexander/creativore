@@ -3,6 +3,7 @@ import { AgentError } from '../errors.js';
 export type JobStateName = 'queued' | 'validating' | 'ready' | 'running' | 'cancelling' | 'cancelled' | 'interrupted' | 'succeeded' | 'failed';
 export type TransitionActor = 'receive' | 'coordinator' | 'cancel' | 'recover' | 'executor' | 'resume';
 export type JobPhase = '7.2' | '7.3';
+export const CURRENT_PHASE: JobPhase = '7.3';
 
 export const TERMINAL = new Set<JobStateName>(['succeeded', 'failed', 'cancelled']);
 
@@ -32,6 +33,8 @@ export const TRANSITIONS: Transition[] = [
   { from: 'running', to: 'interrupted', actor: 'recover', since: '7.3' },
   { from: 'interrupted', to: 'ready', actor: 'resume', since: '7.3' },
   { from: 'interrupted', to: 'failed', actor: 'resume', since: '7.3' },
+  { from: 'interrupted', to: 'cancelled', actor: 'cancel', since: '7.3' },
+  { from: 'cancelling', to: 'cancelled', actor: 'executor', since: '7.3' },
 ];
 
 export function checkTransition(from: JobStateName | null, to: JobStateName, actor: TransitionActor, options: { phase: JobPhase }): { ok: true } {
