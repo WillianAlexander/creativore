@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/production-report.schema.json",
+  "title": "Reel Engine production report (reel.productionreport/v1) — engine-generated",
+  "description": "Outcome of a production: per-stage status, reasons and times, delivered files, QC summary; complete only after QC passed.",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "engine",
+    "complete",
+    "stages",
+    "totals",
+    "outputs",
+    "qc"
+  ],
+  "properties": {
+    "contract": {
+      "const": "reel.productionreport/v1"
+    },
+    "project": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "string"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed",
+              "skipped"
+            ]
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object"
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "qc": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "ok"
+          ]
+        }
+      ]
+    }
+  }
+}

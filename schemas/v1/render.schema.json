@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/render.schema.json",
+  "title": "Reel Engine render metadata (reel.render/v1) — engine-generated",
+  "description": "Intermediate video facts and the visual samples (poster, regular frames, scene changes).",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "renderer",
+    "fps",
+    "size",
+    "dur",
+    "video",
+    "samples"
+  ],
+  "properties": {
+    "contract": {
+      "const": "reel.render/v1"
+    },
+    "project": {
+      "type": "string"
+    },
+    "renderer": {
+      "type": "string"
+    },
+    "tools": {
+      "type": "object"
+    },
+    "fps": {
+      "type": "number"
+    },
+    "size": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ]
+    },
+    "dur": {
+      "type": "number"
+    },
+    "video": {
+      "type": "object",
+      "required": [
+        "file",
+        "codec",
+        "frames"
+      ]
+    },
+    "samples": {
+      "type": "object",
+      "required": [
+        "poster",
+        "every",
+        "scenes"
+      ],
+      "properties": {
+        "poster": {
+          "type": "string"
+        },
+        "every": {
+          "type": "array"
+        },
+        "scenes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "scene",
+              "t",
+              "file"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

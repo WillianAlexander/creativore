@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/final-qc.schema.json",
+  "title": "Reel Engine final QC (reel.finalqc/v1) — engine-generated",
+  "description": "Checks of the delivered MP4; any fail blocks finalize.",
+  "type": "object",
+  "required": [
+    "contract",
+    "version",
+    "project",
+    "file",
+    "sha256",
+    "bytes",
+    "checks",
+    "summary",
+    "ok",
+    "engine"
+  ],
+  "properties": {
+    "contract": {
+      "const": "reel.finalqc/v1"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "project": {
+      "type": "string"
+    },
+    "file": {
+      "type": "string"
+    },
+    "sha256": {
+      "oneOf": [
+        {
+          "$ref": "common.schema.json#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bytes": {
+      "type": "integer"
+    },
+    "facts": {},
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "value": {},
+          "limit": {}
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "ok",
+        "warn",
+        "fail"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "engine": {
+      "type": "object"
+    }
+  }
+}

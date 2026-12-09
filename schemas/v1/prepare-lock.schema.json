@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/prepare-lock.schema.json",
+  "title": "Reel Engine prepare lock (reel.preparelock/v1) — engine-generated",
+  "description": "Identities and output hashes of the prepared stages; run refuses to continue when they no longer match.",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "engine",
+    "stages"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "reel.preparelock/v1"
+    },
+    "project": {
+      "$ref": "common.schema.json#/$defs/slug"
+    },
+    "engine": {
+      "type": "string"
+    },
+    "stages": {
+      "type": "object",
+      "required": [
+        "validate",
+        "voice",
+        "stage"
+      ],
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "identity",
+          "outputHash"
+        ],
+        "properties": {
+          "identity": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          },
+          "outputHash": {
+            "$ref": "common.schema.json#/$defs/sha256"
+          }
+        }
+      }
+    }
+  }
+}

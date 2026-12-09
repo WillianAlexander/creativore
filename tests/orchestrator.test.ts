@@ -259,3 +259,40 @@ test('cancellation: an aborted run marks the running stage failed (CANCELLED) an
     s.done();
   }
 });
+
+test('frozen stages (the prepare phase seen from run): reused when current, PREPARE_STALE when not, never executed', async () => {
+  const s = setup();
+  try {
+    await s.orch().run();
+    s.env.calls.length = 0;
+    s.env.inputs.b = 'prepared-again';
+    await s.orch().run({ targets: ['b'] }); // "prepare" rebuilds b
+    assert.equal(s.orch().state().stages.b!.status, 'completed');
+    s.env.calls.length = 0;
+    await s.orch().run({ frozen: ["a", "b"], force: ["c"] });
+    assert.deepEqual(s.env.calls, ['c'], 'frozen a/b reused, c forced');
+    assert.equal(s.orch().state().stages.b!.status, 'completed', 'a frozen stage keeps the status prepare recorded');
+    s.env.inputs.b = 'changed';
+    s.env.calls.length = 0;
+    await assert.rejects(s.orch().run({ frozen: ['a', 'b'] }), (e: Error & { code?: string }) => e.code === 'PREPARE_STALE' && /b/.test(e.message));
+    assert.deepEqual(s.env.calls, [], 'nothing ran');
+    // a forced frozen stage is a contradiction: refused
+    await assert.rejects(s.orch().run({ frozen: ['a'], force: 'all' }), (e: Error & { code?: string }) => e.code === 'PREPARE_STALE' || e.code === 'USAGE');
+  } finally {
+    s.done();
+  }
+});
+
+test('state.json validates against reel.production/v1', async () => {
+  const { schemaValidator } = await import('../src/contracts/registry.js');
+  const s = setup();
+  try {
+    s.env.fail.add('d');
+    await s.orch().run();
+    const st = JSON.parse(fs.readFileSync(path.join(s.env.dir, 'production', 'state.json'), 'utf8'));
+    const v = schemaValidator('production', 1);
+    assert.equal(v(st), true, JSON.stringify(v.errors));
+  } finally {
+    s.done();
+  }
+});

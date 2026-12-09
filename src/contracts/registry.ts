@@ -6,7 +6,7 @@ import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.
 import addFormatsModule from 'ajv-formats';
 import { IssueList, type Issue } from './issues.js';
 
-export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved' | 'voice' | 'audiotimeline' | 'audioreport';
+export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved' | 'voice' | 'audiotimeline' | 'audioreport' | 'production' | 'preparelock' | 'render' | 'mux' | 'finalqc' | 'productionreport';
 
 interface ContractSpec {
   /** Major versions this engine reads, newest last. */
@@ -24,6 +24,12 @@ export const CONTRACTS: Record<ContractKind, ContractSpec> = {
   voice: { supported: [1], schemaFile: v => `v${v}/voice.schema.json` },
   audiotimeline: { supported: [1], schemaFile: v => `v${v}/audio-timeline.schema.json` },
   audioreport: { supported: [1], schemaFile: v => `v${v}/audio-report.schema.json` },
+  production: { supported: [1], schemaFile: v => `v${v}/production.schema.json` },
+  preparelock: { supported: [1], schemaFile: v => `v${v}/prepare-lock.schema.json` },
+  render: { supported: [1], schemaFile: v => `v${v}/render.schema.json` },
+  mux: { supported: [1], schemaFile: v => `v${v}/mux.schema.json` },
+  finalqc: { supported: [1], schemaFile: v => `v${v}/final-qc.schema.json` },
+  productionreport: { supported: [1], schemaFile: v => `v${v}/production-report.schema.json` },
 };
 
 /** Upgrades a document from major N to N+1. None exist yet: v1 is the first contract. */

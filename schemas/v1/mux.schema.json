@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/mux.schema.json",
+  "title": "Reel Engine mux record (reel.mux/v1) — engine-generated",
+  "description": "How the MP4 was assembled: video mode, audio copy, subtitles, delivery profile.",
+  "type": "object",
+  "required": [
+    "contract",
+    "project",
+    "file",
+    "videoMode",
+    "audio",
+    "subtitles",
+    "profile"
+  ],
+  "properties": {
+    "contract": {
+      "const": "reel.mux/v1"
+    },
+    "project": {
+      "type": "string"
+    },
+    "file": {
+      "type": "string"
+    },
+    "videoMode": {
+      "enum": [
+        "encode",
+        "copy"
+      ]
+    },
+    "audio": {
+      "type": "string"
+    },
+    "subtitles": {
+      "enum": [
+        "mov_text",
+        "none"
+      ]
+    },
+    "profile": {
+      "type": "object"
+    }
+  }
+}

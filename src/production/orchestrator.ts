@@ -73,6 +73,8 @@ export interface RunOptions {
   /** Restrict a full run to these stages and their dependencies (e.g. the prepare phase). */
   targets?: string[];
   force?: 'all' | string[];
+  /** Stages that must already be up to date and are never executed (run mode: the prepare phase). */
+  frozen?: string[];
   signal?: AbortSignal;
 }
 
@@ -300,6 +302,21 @@ export class Orchestrator {
       order = [o.only];
     }
 
+    if (o.frozen?.length) {
+      const frozen = new Set(o.frozen);
+      if (o.force === 'all' || (Array.isArray(o.force) && o.force.some(f => frozen.has(f)))) {
+        throw new EngineError('USAGE', `cannot force prepared stages (${[...frozen].join(', ')}) from run; use prepare --force`);
+      }
+      const ctx: StageContext = { signal: new AbortController().signal, deps: this.st.stages };
+      const stale: string[] = [];
+      for (const id of this.order.filter(x => frozen.has(x))) {
+        const def = this.byId.get(id)!;
+        const { identity, parts } = await this.descriptor(def, ctx);
+        const why = this.staleReason(def, this.st.stages[id], identity, parts);
+        if (why) stale.push(`${id} (${why})`);
+      }
+      if (stale.length) throw new EngineError('PREPARE_STALE', `prepared data changed or is missing: ${stale.join('; ')}`, 'run reel prepare again');
+    }
     this.acquire();
     const signal = o.signal ?? new AbortController().signal;
     const runRec = { id: new Date().toISOString().replace(/[:.]/g, '-'), startedAt: new Date().toISOString(), stages: order } as ProductionState['runs'][number];
@@ -323,7 +340,8 @@ export class Orchestrator {
         const forced = o.force === 'all' || (Array.isArray(o.force) && o.force.includes(id));
         const stale = prev?.status === 'running' ? 'interrupted' : this.staleReason(def, prev, identity, parts);
         if (!forced && stale === null) {
-          this.st.stages[id] = { ...prev!, status: 'skipped', reason: 'up to date (identity and output hashes match)' };
+          // a frozen (prepared) stage keeps its record as prepare left it; others are marked as reused
+          if (!o.frozen?.includes(id)) this.st.stages[id] = { ...prev!, status: 'skipped', reason: 'up to date (identity and output hashes match)' };
           result.skipped.push(id);
           continue;
         }
