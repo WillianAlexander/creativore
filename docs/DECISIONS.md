@@ -244,3 +244,8 @@ Architecture decision records for Reel Engine. Each entry: context, decision, co
 
 ## ADR-052 · Contracts added in phase 5 (no source contract changed)
 - New engine-generated: `reel.production/v1` (state), `reel.preparelock/v1`, `reel.render/v1`, `reel.mux/v1`, `reel.finalqc/v1`, `reel.productionreport/v1`, `reel.validation/v1` (prepare's validation record). Project, scenes, template and theme contracts are unchanged; existing projects produce without edits. Internal: `resolved.assets` now lists only scene-referenced assets; `Renderer` gained `video()`; engine config gained `output`, `render.frameEvery`, `render.posterAt`.
+
+## ADR-053 · Phase 6: 3D through Blender, kept outside the pipeline (research)
+- **Decision:** Blender 4.5 LTS headless with **Cycles CPU** is the only 3D path with production evidence (720p24, 64 samples + OIDN: ~28 s per frame on 8 cores, 1 GB peak RAM, 120/120 valid frames, clean picture). It stays in `experiments/phase6-blender/`; the production pipeline, its contracts and `Renderer` are unchanged.
+- **Consequences:** 3D is for short, cached inserts; Blender needs frame-level resume (atomic `.partial.png` + PNG validation, already prototyped). The seam for integration is the intermediate video consumed by phase 5 `mux`/`qc`.
+- **Deferred:** a `RendererAdapter` in `src/` (proposal in `docs/PHASE6-DESIGN.md` §5) until a mixed 2D + 3D film is attempted; the Eevee/Cycles choice until Eevee on llvmpipe (it runs headless without a GPU) and Linux Cycles are measured at 720p; Three.js with software WebGL (not evaluated).
