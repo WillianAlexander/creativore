@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { EngineConfig } from '../config/config.js';
+import { envWithTools } from '../process/env.js';
 import { runProcess, type RunResult } from '../process/runner.js';
 import { EngineError } from '../shared/errors.js';
 import { readWavInfo } from './wav.js';
@@ -58,12 +59,7 @@ export function lemoPython(cfg: EngineConfig): string {
 
 /** Environment for Lemo's Python scripts: UTF-8 I/O (Windows consoles default to cp1252) and the configured ffmpeg first on PATH. */
 export function pythonEnv(cfg: EngineConfig): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', HF_HUB_DISABLE_SYMLINKS_WARNING: '1' };
-  if (path.isAbsolute(cfg.tools.ffmpeg)) {
-    const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') ?? 'PATH';
-    env[key] = `${path.dirname(cfg.tools.ffmpeg)}${path.delimiter}${env[key] ?? ''}`;
-  }
-  return env;
+  return envWithTools(cfg, { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', HF_HUB_DISABLE_SYMLINKS_WARNING: '1' });
 }
 
 function tail(r: RunResult): string {

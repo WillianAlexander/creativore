@@ -5,15 +5,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { EngineConfig } from '../config/config.js';
+import { envWithTools } from '../process/env.js';
 import { runProcess, type RunResult } from '../process/runner.js';
 import { EngineError } from '../shared/errors.js';
-import type { EventsFile, ReadcheckResult, RenderSize, Renderer } from './renderer.js';
+import type { EventsFile, ReadcheckResult, RenderSize, Renderer, VideoOptions, VideoResult } from './renderer.js';
 
 const TIMEOUT = 10 * 60_000;
 
 export class LemoRenderer implements Renderer {
   readonly name = 'lemo';
-  readonly capabilities = { stills: true, events: true, readcheck: true, video: false };
+  readonly capabilities = { stills: true, events: true, readcheck: true, video: true };
   private readonly lib: string;
   private readonly node: string;
   private readonly env: NodeJS.ProcessEnv | undefined;
@@ -25,7 +26,7 @@ export class LemoRenderer implements Renderer {
   }
 
   static fromConfig(cfg: EngineConfig): LemoRenderer {
-    return new LemoRenderer({ lib: cfg.lemo.path, node: cfg.tools.node === 'auto' ? process.execPath : cfg.tools.node });
+    return new LemoRenderer({ lib: cfg.lemo.path, node: cfg.tools.node === 'auto' ? process.execPath : cfg.tools.node, env: envWithTools(cfg) });
   }
 
   private tool(name: string): string {
@@ -34,8 +35,18 @@ export class LemoRenderer implements Renderer {
     return f;
   }
 
-  private run(tool: string, args: string[]): Promise<RunResult> {
-    return runProcess(this.node, [this.tool(tool), ...args], { cwd: this.lib, timeoutMs: TIMEOUT, ...(this.env ? { env: this.env } : {}) });
+  private run(tool: string, args: string[], timeoutMs = TIMEOUT): Promise<RunResult> {
+    return runProcess(this.node, [this.tool(tool), ...args], { cwd: this.lib, timeoutMs, ...(this.env ? { env: this.env } : {}) });
+  }
+
+  /** Lemo video.mjs: frames in headless Chromium → x264 segments → lossless concat. Writes only `out` (and its own temporary lock/segments beside it). */
+  async video(stageDir: string, o: VideoOptions): Promise<VideoResult> {
+    const t0 = Date.now();
+    fs.mkdirSync(path.dirname(path.resolve(o.out)), { recursive: true });
+    const workers = Math.max(1, Math.min(6, o.workers ?? Math.max(1, Math.min(6, os.cpus().length - 1))));
+    const r = await this.run('video.mjs', [path.resolve(stageDir), '--fps', String(o.fps), '--workers', String(workers), '--size', `${o.size.width}x${o.size.height}`, '--out', path.resolve(o.out)], 3 * 60 * 60_000);
+    if (!r.ok || !fs.existsSync(o.out)) this.fail(r, 'video.mjs');
+    return { file: path.resolve(o.out), log: (r.stdout + r.stderr).split(/\r?\n/).filter(Boolean).slice(-20), ms: Date.now() - t0 };
   }
 
   private fail(r: RunResult, what: string): never {

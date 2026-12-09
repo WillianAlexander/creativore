@@ -26,8 +26,24 @@ export interface RendererCapabilities {
   stills: boolean;
   events: boolean;
   readcheck: boolean;
-  /** MP4 rendering arrives in a later phase. */
+  /** Renders the whole stage to an intermediate video. */
   video: boolean;
+}
+
+export interface VideoOptions {
+  fps: number;
+  size: RenderSize;
+  /** Parallel browser workers (the adapter caps it). */
+  workers?: number;
+  /** Output MP4 path (H.264 intermediate, no audio). */
+  out: string;
+}
+
+export interface VideoResult {
+  file: string;
+  /** Tool output tail (progress lines), for the render report. */
+  log: string[];
+  ms: number;
 }
 
 export interface Renderer {
@@ -39,4 +55,6 @@ export interface Renderer {
   exportEvents(stageDir: string, size: RenderSize): Promise<EventsFile>;
   /** Checks that every text reported by window.TEXTS stays on screen long enough to read. */
   readcheck(stageDir: string, size: RenderSize): Promise<ReadcheckResult>;
+  /** Renders every frame of the stage to an H.264 intermediate (no audio). */
+  video(stageDir: string, opts: VideoOptions): Promise<VideoResult>;
 }
