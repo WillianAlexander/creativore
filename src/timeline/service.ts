@@ -32,7 +32,8 @@ export function narrationHash(p: Project): string {
     sections: p.sections.map(s => [s.id, s.duration ?? null]),
     narration: p.narration.map(l => [l.id, l.section, l.text, l.say ?? null, l.file ?? null]),
     timing: p.timing ?? null,
-    bpm: p.music?.bpm ?? null,
+    // the tempo moves narration only when sections snap to the bar grid; otherwise music changes must not touch it
+    bpm: p.timing?.snapToBar ? (p.music?.bpm ?? null) : null,
     subtitles: p.subtitles ?? null,
   });
 }
