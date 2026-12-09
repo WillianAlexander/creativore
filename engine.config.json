@@ -30,7 +30,9 @@
     "workers": "auto",
     "fps": 24,
     "size": "1920x1080",
-    "preferCanvas2d": true
+    "preferCanvas2d": true,
+    "frameEvery": 5,
+    "posterAt": 0.4
   },
   "voice": {
     "defaultProvider": "kokoro",
@@ -65,5 +67,17 @@
       "release": 0.6
     },
     "defaultMusicPreset": "ambient-pad"
+  },
+  "output": {
+    "$comment": "MP4 delivery profile (technical). video: encode = one H.264 encode; copy = keep the intermediate stream.",
+    "video": "encode",
+    "codec": "libx264",
+    "preset": "medium",
+    "crf": 18,
+    "h264Profile": "high",
+    "pixFmt": "yuv420p",
+    "colorspace": "bt709",
+    "faststart": true,
+    "subtitles": "mov_text"
   }
 }

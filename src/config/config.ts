@@ -11,7 +11,9 @@ export interface EngineConfig {
   tools: { node: string; ffmpeg: string; ffprobe: string; python: string };
   requirements: { node: string; ffmpeg: string; python: string };
   paths: { projects: string; templates: string; themes: string; build: string; out: string; cache: string };
-  render: { renderer: string; workers: number | 'auto'; fps: number; size: string; preferCanvas2d: boolean };
+  render: { renderer: string; workers: number | 'auto'; fps: number; size: string; preferCanvas2d: boolean; frameEvery?: number; posterAt?: number };
+  /** Delivery profile overrides for the MP4 muxer (video: encode|copy, crf, preset…); technical, not creative. */
+  output: Record<string, unknown>;
   voice: {
     defaultProvider: 'kokoro' | 'edge';
     fallbackProvider: 'kokoro' | 'edge' | null;
@@ -189,7 +191,16 @@ export function loadConfig(configFile: string, env: NodeJS.ProcessEnv = process.
       fps: req<number>(merged, ['render', 'fps'], 'number', f),
       size: req<string>(merged, ['render', 'size'], 'string', f),
       preferCanvas2d: req<boolean>(merged, ['render', 'preferCanvas2d'], 'boolean', f),
+      ...(typeof get(merged, ['render', 'frameEvery']) === 'number' ? { frameEvery: get(merged, ['render', 'frameEvery']) as number } : {}),
+      ...(typeof get(merged, ['render', 'posterAt']) === 'number' ? { posterAt: get(merged, ['render', 'posterAt']) as number } : {}),
     },
+    output: (() => {
+      const o = (isObject(get(merged, ['output'])) ? get(merged, ['output']) : {}) as Record<string, unknown>;
+      if (o.video !== undefined && o.video !== 'encode' && o.video !== 'copy') throw new EngineError('CONFIG_INVALID', `${f}: "output.video" must be "encode" or "copy"`);
+      if (o.crf !== undefined && !(typeof o.crf === 'number' && o.crf >= 0 && o.crf <= 51)) throw new EngineError('CONFIG_INVALID', `${f}: "output.crf" must be 0–51`);
+      const { $comment: _c, ...rest } = o;
+      return rest;
+    })(),
     voice: {
       defaultProvider: provider('defaultProvider'),
       fallbackProvider: fallback === null || fallback === undefined ? null : provider('fallbackProvider'),
