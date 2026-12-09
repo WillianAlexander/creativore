@@ -1,0 +1,5 @@
+{
+  "schema": "reel.exp.blender/v1",
+  "profile": { "width": 1280, "height": 720, "fps": 24, "frames": { "start": 1, "end": 120 } },
+  "ext": { "blender": { "engine": "eevee", "samples": 64, "denoise": false, "seed": 1, "threads": 0 } }
+}
