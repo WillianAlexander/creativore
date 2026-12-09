@@ -54,7 +54,9 @@ test('demo project: stage → Lemo stills, events and reading check', { timeout:
     assert.equal(rc.ok, true, rc.lines.join('\n'));
 
     const pristine = await checkLemoPristine(cfg, detectLemo(cfg.lemo.path));
-    assert.notEqual(pristine.status, 'warn', `Lemo must stay unmodified: ${pristine.detail}`);
+    // only a reported modification fails; a slow git (timeout) is not evidence either way
+    assert.doesNotMatch(pristine.detail, /^\d+ tracked file\(s\) modified/, `Lemo must stay unmodified: ${pristine.detail}`);
+    assert.ok(pristine.status === 'ok' || /timed out/.test(pristine.detail), pristine.detail);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

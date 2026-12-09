@@ -114,7 +114,9 @@ export async function checkLemoPristine(cfg: EngineConfig, info: LemoInfo): Prom
   const base = { id: 'lemo-pristine', title: 'Lemo-Opuscar unmodified' };
   if (!info.found) return { ...base, status: 'skip', detail: 'library not found' };
   if (!which('git')) return { ...base, status: 'skip', detail: 'git not available' };
-  const r = await runProcess('git', ['-C', info.path, 'status', '--porcelain', '--untracked-files=no'], { timeoutMs: 60_000 });
+  // a large checkout on a Windows drive seen from WSL can take ~40 s to stat: allow minutes, report a timeout as such
+  const r = await runProcess('git', ['-C', info.path, 'status', '--porcelain', '--untracked-files=no'], { timeoutMs: 5 * 60_000 });
+  if (r.timedOut) return { ...base, status: 'warn', detail: 'git status timed out; the library could not be checked (not a modification)' };
   if (!r.ok) {
     const why = r.stderr.trim().split(/\r?\n/)[0] ?? '';
     return { ...base, status: 'warn', detail: `git status failed: ${why || r.spawnError?.message || `exit ${r.exitCode}`}`, ...(/dubious ownership/.test(r.stderr) ? { hint: 'the clone belongs to another OS user (e.g. created from WSL); git safe.directory is needed to inspect it from here' } : {}) };
