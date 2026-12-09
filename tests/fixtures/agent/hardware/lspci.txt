@@ -1,0 +1,3 @@
+00:02.0 "VGA compatible controller [0300]" "Intel Corporation [8086]" "UHD Graphics 630 [3e92]" -r02
+01:00.0 "3D controller [0302]" "NVIDIA Corporation [10de]" "TU106 [1f08]" -rA1
+00:14.0 "USB controller [0c03]" "Intel Corporation [8086]" "Device [a36d]" -r10

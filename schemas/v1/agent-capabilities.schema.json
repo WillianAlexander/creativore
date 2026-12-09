@@ -1,22 +1,515 @@
 {
-  "$schema":"https://json-schema.org/draft/2020-12/schema",
-  "$id":"https://reel-engine.local/schemas/v1/agent-capabilities.schema.json",
-  "title":"Reel Agent capabilities v1",
-  "type":"object","required":["contract","agent","generatedAt","verifiedAt","fingerprint","fingerprintParts","host","cpu","memory","disk","gpus","blender","backends","verdict"],"additionalProperties":false,
-  "$defs":{
-    "backend":{"type":"object","required":["status","devices","ms","error"],"additionalProperties":false,"properties":{"status":{"enum":["verified","failed","unlisted","skipped"]},"devices":{"type":"array","items":{"type":"string"}},"ms":{"type":["number","null"],"minimum":0},"error":{"type":["string","null"]}}}
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/agent-capabilities.schema.json",
+  "title": "Reel Agent capabilities v1",
+  "type": "object",
+  "required": [
+    "contract",
+    "agent",
+    "generatedAt",
+    "verifiedAt",
+    "fingerprint",
+    "fingerprintParts",
+    "host",
+    "cpu",
+    "memory",
+    "disk",
+    "gpus",
+    "blender",
+    "backends",
+    "verdict"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "backend": {
+      "type": "object",
+      "required": [
+        "status",
+        "devices",
+        "ms",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "verified",
+            "failed",
+            "unlisted",
+            "skipped"
+          ]
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
   },
-  "properties":{
-    "contract":{"const":"reel.agentcapabilities/v1"},
-    "agent":{"type":"object","required":["version"],"additionalProperties":false,"properties":{"version":{"type":"string"}}},
-    "generatedAt":{"type":"string","format":"date-time"},"verifiedAt":{"type":["string","null"],"format":"date-time"},"fingerprint":{"$ref":"https://reel-engine.local/schemas/v1/common.schema.json#/$defs/sha256"},"fingerprintParts":{"type":"object"},
-    "host":{"type":"object","required":["status","platform","arch","release","wsl","container"],"additionalProperties":false,"properties":{"status":{"enum":["ok","unknown"]},"platform":{"type":["string","null"]},"arch":{"type":["string","null"]},"release":{"type":["string","null"]},"wsl":{"type":["boolean","null"]},"container":{"type":["boolean","string"]}}},
-    "cpu":{"type":"object","required":["status","model","logical","cgroupCpus"],"additionalProperties":false,"properties":{"status":{"enum":["ok","unknown"]},"model":{"type":["string","null"]},"logical":{"type":["integer","null"],"minimum":1},"cgroupCpus":{"type":["number","null"],"minimum":0}}},
-    "memory":{"type":"object","required":["status","totalMb","freeMb","cgroupLimitMb"],"additionalProperties":false,"properties":{"status":{"enum":["ok","unknown"]},"totalMb":{"type":["number","null"],"minimum":0},"freeMb":{"type":["number","null"],"minimum":0},"cgroupLimitMb":{"type":["number","null"],"minimum":0}}},
-    "disk":{"type":"object","required":["status","path","freeMb","totalMb"],"additionalProperties":false,"properties":{"status":{"enum":["ok","unknown"]},"path":{"type":["string","null"]},"freeMb":{"type":["number","null"],"minimum":0},"totalMb":{"type":["number","null"],"minimum":0}}},
-    "gpus":{"type":"object","required":["status","items","sources"],"additionalProperties":false,"properties":{"status":{"enum":["ok","unknown"]},"items":{"type":"array","items":{"type":"object","required":["vendor","vendorId","deviceId","name","vramMb","driver","source"],"additionalProperties":false,"properties":{"vendor":{"type":["string","null"]},"vendorId":{"type":["string","null"]},"deviceId":{"type":["string","null"]},"name":{"type":["string","null"]},"vramMb":{"type":["number","null"],"minimum":0},"driver":{"type":["string","null"]},"source":{"enum":["cim","nvidia-smi","drm","lspci"]}}}},"sources":{"type":"object","additionalProperties":{"enum":["ok","unknown"]}}}},
-    "blender":{"type":"object","required":["status","path","version","hash","python","requires"],"additionalProperties":false,"properties":{"status":{"enum":["ok","missing","version-mismatch","unknown"]},"path":{"type":["string","null"]},"version":{"type":["string","null"]},"hash":{"type":["string","null"]},"python":{"type":["string","null"]},"requires":{"type":["string","null"]}}},
-    "backends":{"type":"object","required":["cycles","eevee"],"additionalProperties":false,"properties":{"cycles":{"type":"object","additionalProperties":{"$ref":"#/$defs/backend"}},"eevee":{"type":"object","required":["exploratory","status","glRenderer","software","ms","error"],"additionalProperties":false,"properties":{"exploratory":{"const":true},"status":{"enum":["verified","failed","skipped"]},"glRenderer":{"type":["string","null"]},"software":{"type":["boolean","null"]},"ms":{"type":["number","null"],"minimum":0},"error":{"type":["string","null"]}}}}},
-    "verdict":{"type":"object","required":["usable","gpuVerified","notes"],"additionalProperties":false,"properties":{"usable":{"type":"boolean"},"gpuVerified":{"type":"array","items":{"type":"string"}},"notes":{"type":"array","items":{"type":"string"}}}}
+  "properties": {
+    "contract": {
+      "const": "reel.agentcapabilities/v1"
+    },
+    "agent": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "verifiedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "fingerprint": {
+      "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/sha256"
+    },
+    "fingerprintParts": {
+      "type": "object"
+    },
+    "host": {
+      "type": "object",
+      "required": [
+        "status",
+        "platform",
+        "arch",
+        "release",
+        "wsl",
+        "container"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "unknown"
+          ]
+        },
+        "platform": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "arch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wsl": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "container": {
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the section is unknown (only when status is unknown)."
+        }
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "required": [
+        "status",
+        "model",
+        "logical",
+        "cgroupCpus"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "unknown"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logical": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "cgroupCpus": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the section is unknown (only when status is unknown)."
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": [
+        "status",
+        "totalMb",
+        "freeMb",
+        "cgroupLimitMb"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "unknown"
+          ]
+        },
+        "totalMb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "freeMb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "cgroupLimitMb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the section is unknown (only when status is unknown)."
+        }
+      }
+    },
+    "disk": {
+      "type": "object",
+      "required": [
+        "status",
+        "path",
+        "freeMb",
+        "totalMb"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "unknown"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "freeMb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "totalMb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the section is unknown (only when status is unknown)."
+        }
+      }
+    },
+    "gpus": {
+      "type": "object",
+      "required": [
+        "status",
+        "items",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "unknown"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "vendor",
+              "vendorId",
+              "deviceId",
+              "name",
+              "vramMb",
+              "driver",
+              "source"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "vendor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vendorId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "deviceId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vramMb": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "driver": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "cim",
+                  "nvidia-smi",
+                  "drm",
+                  "lspci"
+                ]
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "ok",
+              "unknown"
+            ]
+          }
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the section is unknown (only when status is unknown)."
+        }
+      }
+    },
+    "blender": {
+      "type": "object",
+      "required": [
+        "status",
+        "path",
+        "version",
+        "hash",
+        "python",
+        "requires"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "missing",
+            "version-mismatch",
+            "unknown"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "python": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requires": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "backends": {
+      "type": "object",
+      "required": [
+        "cycles",
+        "eevee"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cycles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/backend"
+          }
+        },
+        "eevee": {
+          "type": "object",
+          "required": [
+            "exploratory",
+            "status",
+            "glRenderer",
+            "software",
+            "ms",
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "exploratory": {
+              "const": true
+            },
+            "status": {
+              "enum": [
+                "verified",
+                "failed",
+                "skipped"
+              ]
+            },
+            "glRenderer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "software": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "ms": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": [
+        "usable",
+        "gpuVerified",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "usable": {
+          "type": "boolean"
+        },
+        "gpuVerified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }
