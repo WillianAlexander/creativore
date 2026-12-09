@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // reel CLI: doctor, validate, templates, stage, preview. Later phases add prepare / run / status.
 // Exit codes: 0 ready (warnings allowed) · 1 a check failed · 2 usage or configuration error.
+import fs from 'node:fs';
 import path from 'node:path';
 import { findConfigFile, loadConfig } from '../config/config.js';
 import { formatValidation } from '../contracts/format.js';
@@ -12,6 +13,8 @@ import { projectDirFor, stageProject } from '../stage/stage-project.js';
 import { TemplateRegistry } from '../templates/registry.js';
 import { runVoice } from '../voice/pipeline.js';
 import { runAudio } from '../audio/pipeline.js';
+import * as production from '../production/production.js';
+import { finalQc } from '../package/qc.js';
 import { EngineError } from '../shared/errors.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
 
@@ -25,6 +28,13 @@ usage:
   reel voice <project> [--provider kokoro|edge|file] [--no-asr] [--force] [--json]
                                                          narration audio, speech check, voice timeline and SRT
   reel audio <project> [--force] [--json]                  mix narration, music and effects; master to WAV + AAC; QC report
+  reel produce <project> [--force [stage,…]] [--json]     full production: prepare + run → out/<id>/<id>.mp4
+  reel prepare <project> [--force [stage,…]] [--json]     validate → voice → stage; writes prepare.lock.json
+  reel run <project> [--stage <id>] [--force [stage,…]] [--json]
+                                                         render → audio → mux → qc → finalize (resumes; refuses stale prepare)
+  reel status <project> [--json]                          stage table: status, up to date, reason, time
+  reel qc <project> [--json]                              final QC of the current MP4 (build/<id>/package)
+  reel report <project> [--json]                          production report (complete only after QC passes)
   reel stage <project> [--out <dir>] [--templates <dir>] [--timing auto|voice|estimate] [--json]
                                                          validate, resolve and write a runnable stage folder (no render)
   reel preview <project> --at <t,t,…> [--out <dir>] [--templates <dir>] [--timing auto|voice|estimate] [--json]
@@ -148,6 +158,96 @@ async function main(argv: string[]): Promise<number> {
       }
       return res.ok ? 0 : 1;
     }
+    case 'produce':
+    case 'prepare':
+    case 'run': {
+      const configArg = takeValue(args, '--config');
+      const only = cmd === 'run' ? takeValue(args, '--stage') : undefined;
+      let force: 'all' | string[] | undefined;
+      const fi = args.indexOf('--force');
+      if (fi >= 0) {
+        const next = args[fi + 1];
+        const known = [...production.PREPARE_STAGES, ...production.RUN_STAGES];
+        const list = next && !next.startsWith('--') ? next.split(',') : null;
+        if (list && list.every(x => known.includes(x))) {
+          force = list;
+          args.splice(fi, 2);
+        } else {
+          force = 'all';
+          args.splice(fi, 1);
+        }
+      }
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', `${cmd} needs a project folder or id`);
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      const ac = new AbortController();
+      const onSig = (): void => ac.abort();
+      process.once('SIGINT', onSig);
+      try {
+        const opts = { ...(force ? { force } : {}), signal: ac.signal };
+        const results: Array<[string, Awaited<ReturnType<typeof production.run>>['result'] | null]> = [];
+        let handle: production.ProductionHandle;
+        if (cmd === 'prepare') {
+          const r = await production.prepare(cfg, target, opts);
+          handle = r.handle;
+          results.push(['prepare', r.result]);
+        } else if (cmd === 'run') {
+          const r = await production.run(cfg, target, { ...opts, ...(only ? { only } : {}) });
+          handle = r.handle;
+          results.push(['run', r.result]);
+        } else {
+          const r = await production.produce(cfg, target, opts);
+          handle = r.handle;
+          results.push(['prepare', r.prepare], ['run', r.run]);
+        }
+        const report = production.buildReport(handle);
+        const ok = results.every(([, r]) => r?.ok !== false) && (cmd === 'prepare' || report.complete);
+        if (json) process.stdout.write(JSON.stringify({ ok, results: Object.fromEntries(results), report }, null, 2) + '\n');
+        else {
+          const out = [`${ok ? (cmd === 'prepare' ? 'PREPARED' : 'PRODUCED') : 'NOT COMPLETE'} ${handle.projectId}`];
+          for (const st of report.stages) out.push(`  ${st.status.padEnd(9)} ${st.id.padEnd(9)} ${st.ms !== null && st.status === 'completed' ? `${(st.ms / 1000).toFixed(1)} s`.padStart(8) : ''.padStart(8)}  ${st.reason ?? ''}${st.error ? ` — ${st.error.code}: ${st.error.message.split('\n')[0]}` : ''}`);
+          if (report.complete) out.push('', `→ ${handle.paths.out}`, ...report.outputs.map(o => `  ${o.path}  ${o.bytes} B  ${o.sha256.slice(0, 12)}`));
+          process.stdout.write(out.join('\n') + '\n');
+        }
+        return ok ? 0 : 1;
+      } finally {
+        process.removeListener('SIGINT', onSig);
+      }
+    }
+    case 'status':
+    case 'report':
+    case 'qc': {
+      const configArg = takeValue(args, '--config');
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', `${cmd} needs a project folder or id`);
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      if (cmd === 'status') {
+        const s = await production.status(cfg, target);
+        if (json) process.stdout.write(JSON.stringify({ project: s.handle.projectId, prepared: s.prepared, stages: s.stages, complete: s.report.complete }, null, 2) + '\n');
+        else process.stdout.write([`${s.handle.projectId} · prepared: ${s.prepared ? 'yes' : 'no'} · complete: ${s.report.complete ? 'yes' : 'no'}`, ...s.stages.map(x => `  ${x.status.padEnd(9)} ${x.id.padEnd(9)} ${x.upToDate ? 'up to date' : `needs run: ${x.reason}`}`)].join('\n') + '\n');
+        return 0;
+      }
+      const h = production.open(cfg, target);
+      if (cmd === 'report') {
+        const r = production.buildReport(h);
+        if (json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+        else process.stdout.write([`${r.project} · complete: ${r.complete ? 'yes' : 'no'} · QC: ${r.qc ? (r.qc.ok ? 'passed' : 'FAILED') : 'not run'}`, ...r.stages.map(x => `  ${x.status.padEnd(9)} ${x.id.padEnd(9)} ${x.ms !== null ? `${(x.ms / 1000).toFixed(1)} s` : ''}  ${x.reason ?? ''}`), ...r.outputs.map(o => `  ${o.path}`)].join('\n') + '\n');
+        return r.complete ? 0 : 1;
+      }
+      // qc: run the final QC again on the current package (stage records are not changed)
+      const qcStage = (await import('../production/stages.js')).buildStages(cfg, h.paths.project).stages.find(x => x.id === 'qc')!;
+      try {
+        await qcStage.run({ signal: new AbortController().signal, deps: {} });
+      } catch {
+        /* report written either way */
+      }
+      const q = JSON.parse(fs.readFileSync(path.join(h.paths.qc, 'qc.json'), 'utf8')) as Awaited<ReturnType<typeof finalQc>>;
+      if (json) process.stdout.write(JSON.stringify(q, null, 2) + '\n');
+      else process.stdout.write([`QC ${q.ok ? 'PASSED' : 'FAILED'} ${q.file} (${q.summary.ok} ok, ${q.summary.warn} warn, ${q.summary.fail} fail)`, ...q.checks.map(c => `  ${c.status.toUpperCase().padEnd(4)} ${c.id.padEnd(17)} ${c.detail}`)].join('\n') + '\n');
+      return q.ok ? 0 : 1;
+    }
     case 'stage':
     case 'preview': {
       const configArg = takeValue(args, '--config');
@@ -198,7 +298,7 @@ async function main(argv: string[]): Promise<number> {
       return st.resolve.ok && (!rc || rc.ok) ? 0 : 1;
     }
     default:
-      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, voice, audio, stage, preview; see reel --help');
+      throw new EngineError('USAGE', `unknown command: ${cmd}`, 'available: doctor, validate, templates, voice, audio, stage, preview, produce, prepare, run, status, qc, report; see reel --help');
   }
 }
 
