@@ -1,6 +1,6 @@
 # Phase 6 design — 3D evaluation and a renderer-independent architecture
 
-Status: research phase. Everything executable lives in `experiments/`; the production pipeline (phases 1–5), its contracts and its tests are not changed. Section 12 holds the measured evidence; decisions marked *pending evidence* are settled there.
+Status: **approved with reduced scope** (2026-12-09). Everything executable lives in `experiments/`; the production pipeline (phases 0–5), its contracts and its tests are not changed. Section 12 holds the measured evidence and the approved decisions; section 14 lists the deferred research.
 
 ## 1. Scope
 
@@ -194,12 +194,15 @@ Cost model: ≈ 11–12 minutes of CPU wall time per second of 720p24 film on an
 
 **Not measured (stopped by the user for time):** Cycles on Linux at 720p, Eevee at 720p (Windows GPU and Linux llvmpipe), a real interruption + resume at reference quality, and Three.js in Chromium with software WebGL (only inspected: Lemo ships three 0.170.0 and supports `LEMO_ANGLE=swiftshader`).
 
-**Decisions supported by the evidence:**
-1. **Blender Cycles CPU is viable for short 3D shots**, not for long 3D sequences on a CPU VPS: cost is minutes per second of film. 3D should be used for brief inserts (3–8 s), pre-rendered and cached per frame.
-2. **Frame-level caching and resume are required for Blender** (each frame costs ~30 s); the atomic `.partial.png` + validation pattern works and is the basis for it.
-3. **The intermediate-video seam holds**: Blender frames → FFmpeg → H.264 yuv420p BT.709 matches what phase 5 `mux`/`qc` already consume; no downstream contract changes are needed.
-4. **Do not introduce `RendererAdapter` in `src/` yet.** Only one 3D renderer was measured and Three.js/Eevee were not; section 5 stays a proposal. The next step that justifies it is a real mixed film (2D shot + 3D shot), not more abstraction.
-5. **Pick Eevee vs Cycles later**, after measuring Eevee/llvmpipe at 720p on Linux; until then Cycles CPU is the only 3D path with production evidence.
+**Measurement limits:** one machine (8-core desktop, Windows), one scene, one quality setting, one run; no VPS, no Linux timing, no repeat runs for variance. RAM and CPU were sampled once per second from the process table, so short peaks can be missed.
+
+**Approved decisions (phase 6 closure):**
+1. **Blender 4.5.17 LTS with Cycles CPU is validated as the first experimental 3D renderer** — not declared the definitive 3D renderer: there is not enough evidence to choose one (no Linux, Eevee or Three.js measurements).
+2. **Intended first use: short 3D shots, mainly 3–8 s, reusable through the cache.** At an average of **28 s per 1280×720 frame**, long 3D sequences are not viable on a CPU VPS.
+3. **Short shots are viable only with frame-level cache and resume**: the atomic `.partial.png` + PNG validation + render-only-missing-frames pattern of the prototype is the basis.
+4. **Blender is not integrated into the production pipeline.** The prototype stays isolated in `experiments/phase6-blender/`. When integration happens, the seam is the intermediate video already consumed by phase 5 `mux`/`qc` (frames → FFmpeg → H.264 yuv420p BT.709), so no downstream contract has to change.
+5. **No general `RendererAdapter` in `src/` yet.** Section 5 stays a proposal; it is revisited when a mixed film (2D shot + 3D shot) is attempted.
+6. **Lemo remains the existing 2D renderer**; **Three.js remains a candidate pending evaluation.**
 
 ## 13. Technical risks
 
@@ -210,3 +213,13 @@ Cost model: ≈ 11–12 minutes of CPU wall time per second of 720p24 film on an
 - Determinism across machines/thread counts is not guaranteed for path tracing + denoising.
 - Colour management (Blender view transform vs BT.709 tags) can shift colours if not explicit.
 - Lemo's renderer is page-oriented; a combined 2D + 3D film needs shot concatenation (future), not changes to Lemo.
+
+## 14. Deferred research (not defects, not blockers)
+
+| Item | Why it matters | Starting point |
+|---|---|---|
+| Cycles CPU on Linux at 720p (ideally on the target VPS) | real server cost; WSL/VPS speed differs from Windows | `node dist/experiments/phase6-blender/src/cli.js all --config experiments/phase6-blender/configs/reference.json` |
+| Eevee at 720p on Linux with llvmpipe (no GPU) | may be much cheaper than Cycles; runs headless (smoke-tested at 64×36) | `configs/eevee.json` with `LIBGL_ALWAYS_SOFTWARE=1`, no `DISPLAY` |
+| Real interruption + resume at reference quality | prototype tests cover it only at tiny cost | `render --timeout` then `render --resume` |
+| Three.js in Chromium with software WebGL (SwiftShader) | candidate for cheap stylised 3D through the existing Lemo path | Lemo three 0.170.0, `LEMO_ANGLE=swiftshader` |
+| Committed test for the phase-5 `snapToBar` tempo branch | follow-up noted in the phase 5 validation | `narrationHash` in `src/timeline/service.ts` |
