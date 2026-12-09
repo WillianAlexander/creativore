@@ -141,15 +141,29 @@ export async function finalQc(cfg: EngineConfig, i: FinalQcInput): Promise<Final
   if (i.samples.length) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-qc-'));
     try {
-      const values: Array<{ scene: string; t: number; psnr: number }> = [];
+      // compare the renderer still with the MP4 frame at the expected time and its neighbours (±3 frames):
+      // a good match at the expected frame = in sync; a clearly better match elsewhere = shifted picture
+      const values: Array<{ scene: string; t: number; psnr: number; bestOffset: number; bestPsnr: number }> = [];
+      const W = 3;
       for (const s of i.samples) {
-        const frame = path.join(tmp, `f_${s.scene}.png`);
-        await runProcess(cfg.tools.ffmpeg, ['-v', 'error', '-y', '-i', i.mp4, '-vf', `select=eq(n\\,${Math.round(s.t * i.fps)})`, '-frames:v', '1', frame], { timeoutMs: 300_000 });
-        values.push({ scene: s.scene, t: s.t, psnr: fs.existsSync(frame) && fs.existsSync(s.still) ? Math.round((await psnr(cfg, frame, s.still, i.size.width, i.size.height)) * 100) / 100 : 0 });
+        const n = Math.round(s.t * i.fps);
+        const scores: Array<[number, number]> = [];
+        for (let k = -W; k <= W; k++) {
+          if (n + k < 0) continue;
+          const frame = path.join(tmp, `f_${s.scene}_${k + W}.png`);
+          await runProcess(cfg.tools.ffmpeg, ['-v', 'error', '-y', '-i', i.mp4, '-vf', `select=eq(n\\,${n + k})`, '-frames:v', '1', frame], { timeoutMs: 300_000 });
+          scores.push([k, fs.existsSync(frame) && fs.existsSync(s.still) ? Math.round((await psnr(cfg, frame, s.still, i.size.width, i.size.height)) * 100) / 100 : 0]);
+        }
+        const at0 = scores.find(([k]) => k === 0)?.[1] ?? 0;
+        const [bestOffset, bestPsnr] = scores.reduce((b, x) => (x[1] > b[1] ? x : b), [0, at0] as [number, number]);
+        values.push({ scene: s.scene, t: s.t, psnr: at0, bestOffset, bestPsnr });
       }
       const min = i.minPsnr ?? 30;
-      const bad = values.filter(x => x.psnr < min);
-      add({ id: 'sync', status: bad.length ? 'fail' : 'ok', detail: bad.length ? `picture does not match the renderer at ${bad.map(b => `${b.scene}@${b.t}s (${b.psnr} dB)`).join(', ')}` : `MP4 frames match the renderer at ${values.length} scene change(s)`, value: values, limit: `PSNR ≥ ${min} dB` });
+      const shifted = values.filter(x => Math.abs(x.bestOffset) > 1 && x.bestPsnr - x.psnr > 1);
+      const low = values.filter(x => x.psnr < min && !shifted.includes(x));
+      const bad = [...shifted, ...low];
+      const describe = (b: (typeof values)[number]): string => shifted.includes(b) ? `${b.scene}@${b.t.toFixed(3)}s shifted ${b.bestOffset > 0 ? '+' : ''}${b.bestOffset} frames (${b.psnr} → ${b.bestPsnr} dB)` : `${b.scene}@${b.t.toFixed(3)}s (${b.psnr} dB)`;
+      add({ id: 'sync', status: bad.length ? 'fail' : 'ok', detail: bad.length ? `picture does not match the renderer: ${bad.map(describe).join(', ')}` : `MP4 frames match the renderer at ${values.length} scene change(s) (best match within ±1 frame)`, value: values, limit: `PSNR ≥ ${min} dB, best match within ±1 frame` });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

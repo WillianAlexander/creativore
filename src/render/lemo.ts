@@ -59,8 +59,9 @@ export class LemoRenderer implements Renderer {
   async stills(stageDir: string, times: number[], outDir: string, size: RenderSize): Promise<string[]> {
     if (times.length === 0) return [];
     fs.mkdirSync(outDir, { recursive: true });
-    // still.mjs names files t_<time as given>; pass fixed decimals so names are predictable
-    const ts = times.map(t => t.toFixed(2));
+    // still.mjs renders the time it is given and names the file t_<time as given>: 5 decimals keep frame times exact
+    // (1/24 s = 0.041666…) — rounding to 2 decimals renders a different instant than the video frame
+    const ts = times.map(t => t.toFixed(5));
     const r = await this.run('still.mjs', [path.resolve(stageDir), ...ts, '--out', path.resolve(outDir), '--prefix', 't_', '--size', `${size.width}x${size.height}`]);
     if (!r.ok) this.fail(r, 'still.mjs');
     return ts.map(t => path.join(path.resolve(outDir), `t_${t}.jpg`));

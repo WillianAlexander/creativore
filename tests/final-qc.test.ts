@@ -62,6 +62,8 @@ after(() => fs.rmSync(d, { recursive: true, force: true }));
 test('a clean MP4 passes every check; the report is versioned', { timeout: 300_000 }, async () => {
   const r = await finalQc(cfg, input(clean));
   assert.equal(r.contract, 'reel.finalqc/v1');
+  const { schemaValidator } = await import('../src/contracts/registry.js');
+  assert.equal(schemaValidator('finalqc', 1)(JSON.parse(JSON.stringify(r))), true);
   assert.deepEqual(r.checks.filter(c => c.status !== 'ok').map(c => `${c.id}: ${c.detail}`), []);
   assert.equal(r.ok, true);
   assert.match(r.sha256!, /^[0-9a-f]{64}$/);
