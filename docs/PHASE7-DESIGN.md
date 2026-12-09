@@ -1,6 +1,6 @@
 # Phase 7 design — Local Render Agent
 
-Status: increment 7.1 approved (contracts, CLI, Blender diagnostics, capability detection). Later increments (7.2+) are designed here but not implemented.
+Status: increment 7.1 implemented and approved (contracts, CLI, Blender diagnostics, capability detection). Increment 7.2 (Local Coordinator and Job State Manager, section 8) is designed and approved, not implemented. 7.3+ (executor, execution lease, resume, artifacts) are not designed in detail.
 
 ## 1. Purpose and limits
 
@@ -74,11 +74,134 @@ Overrides, strongest first: `REEL_AGENT_HOME`, `agent.local.json` (per-OS `home`
 
 Exit codes: 0 success, 1 failed diagnosis or invalid job, 2 usage or configuration error (same convention as `reel`).
 
-## 8. Job persistence and states (7.2+, not implemented)
+## 8. Increment 7.2 — Local Coordinator and Job State Manager (design approved, not implemented)
 
-- `<home>/jobs/<id>/`: `job.json` (frozen manifest copy + sha256), `state.json`, `work/`, `artifacts/` (`artifacts.json` with sha256 per file), `logs/`.
-- A coordinator lock (pid, host) as in the production lock; atomic writes (temp + rename).
-- States `queued → running → succeeded | failed | cancelled`; a job left `running` after a crash becomes `interrupted` and resumes per frame (phase 6 pattern: a frame counts only when its final-named file passes PNG validation).
+Scope: receive, validate, persist, list, inspect and cancel pending jobs; locks; idempotency; recovery. Nothing is rendered: `running`, `interrupted` and `succeeded` exist in the model for 7.3 but no 7.2 operation reaches them except `recover` acting on a state it finds on disk.
+
+### 8.1 Components
+
+```
+reel-agent CLI ─► Coordinator   submit · cancel · status · recover (use cases)
+                    ├─► Job State Manager   per-job truth: state.json + events.jsonl
+                    │     receive(manifest, { source, requestId? })
+                    │     transition(jobId, to, { expectedRevision, actor, reason })
+                    ├─► Queue Manager       queue.json, a derived index rebuilt from state files
+                    └─► Store primitives    atomic write · RFC 8785 canonical JSON + sha256 · path guard · locks
+```
+
+`receive` and `transition` are the only ways in: a future remote source (cloud) calls the same two functions, so the Job State Manager is not replaced. Validation has two levels: **structural** (readable JSON, no duplicate keys, schema `reel.agentjob/v1`, safe `id`) rejects without creating anything, because the `id` cannot be trusted; **environment** (template available and unmodified, agent limits, allowed engine) runs in `validating` and a failure leaves the job in `failed` with its issues.
+
+### 8.2 States and transitions
+
+Terminal: `succeeded`, `failed`, `cancelled` — never reopened by an ordinary operation (`JOB_TERMINAL`). The table below is the only source of allowed transitions; anything else is `ILLEGAL_TRANSITION`. Every transition is a compare-and-set on `revision`.
+
+| From | To | Actor | Guard | 7.2 |
+|---|---|---|---|---|
+| — | `queued` | receive | new id, structurally valid | yes |
+| `queued` | `validating` | coordinator | sets `claim` (validator identity) | yes |
+| `queued` | `cancelled` | cancel | — | yes |
+| `validating` | `ready` / `failed` | coordinator | state still `validating` **and** revision unchanged since the claim | yes |
+| `validating` | `cancelling` | cancel | does not wait for the validator | yes |
+| `validating` | `queued` | recover | claim holder is dead (same host, process gone) | yes |
+| `cancelling` | `cancelled` | coordinator (validator acknowledges) or recover (owner dead) | — | yes |
+| `ready` | `cancelled` | cancel | — | yes |
+| `ready` | `running` | executor | takes the execution lease | 7.3 |
+| `running` | `succeeded` / `failed` / `interrupted` | executor | holds the lease | 7.3 |
+| `running` | `cancelling` | cancel | lease untouched; the executor observes it | 7.3 |
+| `running` | `interrupted` | recover | lease holder dead | implemented, reachable only from a state found on disk |
+| `interrupted` | `ready` / `failed` | resume / operator | — | 7.3 |
+
+Cancelling an already `cancelled` job returns it unchanged (exit 0); cancelling another terminal job is `JOB_TERMINAL` (exit 1).
+
+**Cancellation during validation.** `submit` holds `coordinator.lock` only to create the job folder and releases it before validating. The validator never holds a lock while validating: (1) under `job.lock`, `queued → validating` records the claim and the new revision r, lock released; (2) validation runs unlocked; (3) under `job.lock` the coordinator re-reads the state: only if it is still `validating` at revision r does it write `ready` or `failed`; if it finds `cancelling` it writes `cancelling → cancelled`; anything else, it writes nothing and reports. A late validation therefore can never overwrite `cancelling` or `cancelled`, and `cancel` is recorded immediately.
+
+### 8.3 Contracts (letters-only kinds, added to the registry)
+
+| Id | File | Content |
+|---|---|---|
+| `reel.agentjobrecord/v1` | `job.json`, immutable | `id`, `receivedAt`, `source` (`local-cli` \| `remote`), `requestId` (nullable), `manifestSha256` (RFC 8785 canonical form), `manifest` — validated by `$ref` to `agent-job.schema.json`, so `reel.agentjob/v1` is not duplicated |
+| `reel.agentjobstate/v1` | `state.json` | `id`, `state`, `revision` (integer ≥ 1), `createdAt`, `updatedAt`, `manifestSha256`, `lastEventSeq`, `lastEventHash`, `claim` (`{ kind: "validation", instanceId, pid, hostname, at }` or null), `error` (`{ code, message, issues? }` or null) |
+| `reel.agentjobevent/v1` | one line of `events.jsonl` | `seq` (= revision it produces), `at`, `op` (`received` \| `transition` \| `recovered`), `from`, `to`, `revision`, `actor` (`instanceId`, `pid`, `source`), `requestId`, `reason`, `prev` (sha256 of the previous line's bytes; first line: 64 zeros) |
+| `reel.agentqueue/v1` | `coordinator/queue.json` | `generatedAt`, `entries` (`id`, `state`, `revision`, `receivedAt`), FIFO by `receivedAt` then `id`; never authoritative |
+| `reel.agentlock/v1` | `coordinator/coordinator.lock`, `jobs/<id>/job.lock` | `kind` (`coordinator` \| `job`), `instanceId`, `pid`, `hostname`, `platform`, `createdAt`, `command`, `agentVersion`, `processStart` (Linux start time or null) |
+| `reel.agentcoordinator/v1` | output of `coordinator status --json` | home, coordinator lock classification, job counts per state, queue freshness, integrity findings, pending recovery actions |
+
+Invariants checked by `job status` and `recover`: `state.revision == state.lastEventSeq == seq of the last event`; `state.lastEventHash` equals the sha256 of that line; every event's `prev` matches the line before; `revision` increases by exactly 1 per event; `job.json` re-hashes to `manifestSha256`, which equals the state's.
+
+### 8.4 Storage and writes
+
+```
+<home>/coordinator/{coordinator.lock, queue.json}
+<home>/jobs/<id>/{job.json, state.json, events.jsonl, job.lock, logs/, work/, artifacts/}
+<home>/jobs/.incoming-<instanceId>/     staging for a new job
+```
+- **New job:** written completely in `.incoming-<instanceId>/` and then the folder is renamed to `jobs/<id>`; if the target exists the idempotency rules apply. A half-created job never carries its final name.
+- **Atomic file write:** temp `.<name>.<instanceId>.tmp` in the same folder, `fsync`, rename, `fsync` of the folder on Linux; bounded retries on Windows `EPERM`/`EBUSY`.
+- **Each transition:** append the event (one `write` of one complete line + `fsync`), then write `state.json` atomically. The history is never behind the state.
+- **Path guard:** `id` is a slug; `realpath(jobs/<id>)` must be inside `realpath(jobs)`; no symbolic link or junction under the home (`lstat` of every component before writing) → `PATH_UNSAFE`. Submitted manifests over 1 MiB are refused.
+- **Canonical JSON:** RFC 8785 (JCS) implemented in `src/agent/store/canonical.ts` without dependencies: I-JSON input only (duplicate keys and lone surrogates rejected, checked on the raw text before parsing; a leading UTF-8 BOM is removed), object keys sorted by UTF-16 code units, strings and numbers serialised as ECMAScript `JSON.stringify` does (which is what RFC 8785 specifies: `1E30` → `1e+30`, `4.50` → `4.5`, `-0` → `0`), no whitespace, UTF-8 output. Non-finite numbers and integers outside ±2⁵³ are rejected. The sha256 is taken over those UTF-8 bytes, so the same manifest gives the same hash on Windows and Linux whatever its whitespace, key order, escapes (`"\u20ac"` = `"€"`) or line endings.
+
+### 8.5 Locks and concurrency
+
+| Lock | Protects | Held for | 7.2 |
+|---|---|---|---|
+| `coordinator.lock` | job creation (id uniqueness), queue index, recovery | one short operation | yes |
+| `job.lock` | one job's `state.json` + `events.jsonl` | one read-modify-write (milliseconds) | yes |
+| execution lease (`jobs/<id>/execution.lease`) | identity of the executor running the job | the whole render | **7.3** (designed below, not implemented) |
+
+- Created with exclusive create (`wx`). Order is always coordinator → job; a command that needs the coordinator lock after touching a job releases `job.lock` first (e.g. `cancel` updates the queue afterwards, best effort), so no two locks are ever taken in the opposite order.
+- Waiting: up to `coordinator.lockWaitMs` (default 5000, configurable), then `COORDINATOR_LOCKED` / `JOB_LOCKED` with the holder → **exit 3**.
+- Configuration: `reel.agentconfig/v1` gains an optional `coordinator` object (`lockWaitMs` default 5000, `maxManifestBytes` default 1048576); it is optional with defaults, so every existing agent configuration stays valid.
+- Classification: `held-live` (same host, process alive; on Linux the recorded start time must match, so a reused pid is not mistaken for the holder), `held-dead` (same host, process gone), `held-unknown` (other host, unreadable or undeterminable). **Age never makes a lock stale.** Ordinary commands never break a lock.
+- `coordinator recover` breaks only locks it re-classifies as `held-dead` at that moment; a `held-unknown` lock needs `--break-lock <instanceId>` with the exact id. Breaking renames the lock to `<name>.broken-<instanceId>` (only one rename can win, so two recoveries cannot both take it) before a new lock is created.
+- **Execution lease (7.3):** a separate file with the same identity fields plus the job revision it started from. The executor holds the lease for the whole render but takes `job.lock` only for each state write; `cancel` never waits for the lease — it writes `cancelling` under `job.lock`, and the executor checks the state between frames and stops. A lease whose holder is dead lets `recover` move `running → interrupted`.
+
+**Consistent reads.** `job list` reads `state.json` files without locks (each is written atomically). `job status` reads optimistically: state (revision r) → `job.json` → `events.jsonl` → state again; if the revision changed it retries (up to 5 times, then once under a brief `job.lock`). A view is judged only when it is stable. If the events are exactly one complete valid event ahead of the state and `job.lock` is `held-live`, it is a write in progress (`consistent: false, reason: "write in progress"`), never `INTEGRITY_FAILED`.
+
+### 8.6 Idempotency
+
+| Case | Result |
+|---|---|
+| same `id`, same canonical manifest (any formatting) | the existing job, `outcome: "existing"`, exit 0, no event written |
+| same `id`, different manifest | `JOB_ID_CONFLICT`, exit 1, nothing changed |
+| new `id` | created and validated (`queued → validating → ready` or `failed`) |
+| a request resent (same `--request-id`) | the same outcome as the first time |
+
+An existing job is never replaced (folder rename + coordinator lock).
+
+### 8.7 Recovery (`coordinator recover [--dry-run] [--break-lock <instanceId>]`)
+
+Only repairs whose cause is certain are applied; everything else is reported and the files are preserved.
+
+| Finding | Action |
+|---|---|
+| state behind: events contain exactly one more **complete, valid** event with `revision = state.revision + 1`, `prev = state.lastEventHash` and `from = state.state` | **reconcile**: write `state.json` from that event (no new event) |
+| last line of `events.jsonl` incomplete (no newline and not a valid event) | copy the file to `events.jsonl.corrupt-<timestamp>`, truncate **only that line** |
+| last line valid but missing its newline | append the newline |
+| state ahead: revision greater than the last event, or no event for it | **`INTEGRITY_FAILED`**, report; no event is invented |
+| chain broken before the last line (bad `prev`, seq gap, invalid line) | **`INTEGRITY_FAILED`**, files preserved |
+| `job.json` does not re-hash to `manifestSha256` | **`INTEGRITY_FAILED`**, files preserved |
+| `validating` with a dead claim holder | `validating → queued` (event `recovered`) |
+| `cancelling` whose claim holder is dead (7.2) or whose execution lease holder is dead (7.3) | `cancelling → cancelled` (event `recovered`) |
+| `cancelling`, `validating` or `running` with no claim or lease at all | **`INTEGRITY_FAILED`**, reported, untouched (cause unknown) |
+| `running` with a dead lease holder (7.3 lease; in 7.2 only a state found on disk) | `running → interrupted` (event `recovered`) |
+| a claim or lock whose holder is `held-unknown` | reported; untouched without `--break-lock` |
+| leftover `.tmp` files and `.incoming-*` folders of dead instances | removed |
+| `queue.json` missing, invalid or different from the scan | rebuilt from the state files |
+
+`coordinator status` lists the same findings without changing anything.
+
+### 8.8 CLI (all with `--json`)
+
+`job submit <manifest> [--request-id <id>]`, `job list [--state <s>]`, `job status <id> [--events]`, `job cancel <id>`, `coordinator status`, `coordinator recover [--dry-run] [--break-lock <instanceId>]`. Exit codes: 0 success (including an existing identical job and cancelling a cancelled job), 1 rejected / conflict / failed validation / integrity, 2 usage or configuration, **3 lock busy, retry later**. Not in 7.2: `job run`, `job resume`, `artifacts verify`.
+
+### 8.9 Tests (Windows and Linux)
+
+Reception and both validation levels; idempotency (same manifest reformatted, conflict, resent request id); every legal and illegal transition of the table; terminal states not reopened; `REVISION_CONFLICT`; cancellation of `queued`, `ready` and `validating`, twice; **late validation**: a validator blocked in the middle while another process cancels — the job ends `cancelled` and the validator's write is refused (in-process with an injected slow validator, and across two real processes using a test harness under `tests/`); two real processes submitting the same id at once (one folder, `created` + `existing` or exit 3); live, dead and other-host locks, a very old live lock not treated as stale; consistent `job status` while another process writes (no `INTEGRITY_FAILED`); manifest tampering, broken chain, state ahead, state behind, torn last line, leftovers — each with the exact recovery outcome above and preserved files where required; queue rebuild; `..`, separators, symbolic links and junctions (junctions on Windows need no privilege); manifests over 1 MiB; **RFC 8785**: key ordering (including the RFC's non-ASCII key example), Unicode escapes vs literal characters, number forms (`1E30`, `4.50`, `-0`, `0.000001`, `1e-7`), duplicate keys and lone surrogates rejected, BOM and CRLF inputs, and fixed expected sha256 values asserted identically on Windows and Linux; CLI exit codes 0/1/2/3 and `--json` validated against its schema; reads write nothing. Regression: 7.1 tests, the agreed unit tests, and emitted JavaScript unchanged apart from the registry entries.
+
+### 8.10 Commits
+
+1. docs (this section, ADR-055). 2. contracts + registry entries + tests. 3. store primitives (atomic write, RFC 8785, path guard, locks) + tests incl. multi-process. 4. state machine + job store (record, state, event chain, transitions, idempotent create) + tests. 5. coordinator (submit with validation, cancel, queue index, status, recover) + concurrency and crash tests. 6. CLI + README + tests.
 
 ## 9. Tests
 
@@ -90,5 +213,6 @@ Exit codes: 0 success, 1 failed diagnosis or invalid job, 2 usage or configurati
 
 ## 10. Risks
 
+- 7.2: `wx`, rename and `fsync` on NTFS seen from WSL (`/mnt/d`) behave differently from ext4 (tested explicitly); antivirus or indexer locks on Windows renames (bounded retries); a home on a network share is unsupported for locking; Windows has no cheap process start time, so pid reuse remains a small risk there; a renamed host makes its own locks `held-unknown`; event lines stay under 4 KB and are written with one call.
 - Security: manifest injection (closed schema, template allow-list), directory escape (slug ids; `realpath` checks in 7.2), resource exhaustion (agent limits), orphan Blender processes on cancel (runner tree kill). Scripts using `bpy` that are distributed may fall under Blender's GPL: check the repository licence before distribution.
 - Technical: `os` ignores cgroup limits; a GPU probe can hang a driver (per-backend timeout); WSL shows the GPU as `dxg`; PowerShell adds about 1 s; the probe runs on Blender's Python 3.11; a full verification takes several seconds per backend.
