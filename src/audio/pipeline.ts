@@ -17,6 +17,7 @@ import { ENGINE_VERSION } from '../shared/meta.js';
 import { projectDirFor } from '../stage/stage-project.js';
 import { TemplateRegistry } from '../templates/registry.js';
 import { loadVoiceTimeline, voiceDirFor } from '../voice/pipeline.js';
+import { readGitCommit } from '../lemo/detect.js';
 import { extractEvents } from './events.js';
 import { ffmpegVersion, master, measureLoudness } from './master.js';
 import { runQc, type Analysis, type QcCheck } from './qc.js';
@@ -66,10 +67,37 @@ async function durationOf(cfg: EngineConfig, file: string): Promise<number> {
   return Number(r.stdout.trim());
 }
 
-export async function runAudio(cfg: EngineConfig, target: string, opts: AudioOptions = {}): Promise<AudioResult> {
-  const t0 = Date.now();
-  const timings: Record<string, number> = {};
-  const mark = (k: string, since: number): void => { timings[k] = Date.now() - since; };
+export interface AudioDescriptor {
+  audioEngine: number;
+  engine: string;
+  ffmpeg: string;
+  lemoCommit: string | null;
+  timeline: AudioTimeline;
+  narration: Array<{ id: string; sha256: string }>;
+  music: { kind: 'preset' | 'asset' | 'none'; preset?: string; bpm: number; key: string; seed: number; dur?: number; asset?: string; sha256?: string };
+  sfx: string[];
+}
+
+export interface AudioPlan {
+  ok: boolean;
+  issues: Issue[];
+  project?: Project;
+  dir: string;
+  /** sha256 of the descriptor: the audio stage identity. */
+  identity?: string;
+  descriptor?: AudioDescriptor;
+  timeline?: AudioTimeline;
+  voiceTimeline?: import('../contracts/types.js').Timeline;
+  unmapped?: Array<{ type: string; count: number }>;
+  events?: { all: number; mapped: number };
+}
+
+/**
+ * Everything the audio result depends on, computed without generating music or effects, mixing or mastering:
+ * narration WAV hashes, music spec (preset parameters or asset hash), effect recipes, the audio timeline (events,
+ * times, levels, ducking, mastering targets) and engine/tool versions.
+ */
+export async function planAudio(cfg: EngineConfig, target: string): Promise<AudioPlan> {
   const issues = new IssueList();
   const dir = projectDirFor(cfg, target);
   let doc: unknown;
@@ -77,34 +105,74 @@ export async function runAudio(cfg: EngineConfig, target: string, opts: AudioOpt
     doc = JSON.parse(fs.readFileSync(path.join(dir, PROJECT_FILE), 'utf8').replace(/^\uFEFF/, ''));
   } catch (e) {
     issues.error('FILE_MISSING', PROJECT_FILE, '', (e as Error).message);
-    return { ok: false, issues: issues.items };
+    return { ok: false, issues: issues.items, dir };
   }
   const v = validateDocument(doc, 'project', PROJECT_FILE);
   issues.add(v.issues);
-  if (!v.ok) return { ok: false, issues: issues.items };
+  if (!v.ok) return { ok: false, issues: issues.items, dir };
   const p = doc as Project;
 
   // ---- narration timing (phase 3) and scenes (phase 2) ----
   const vt = loadVoiceTimeline(cfg, p);
   if (!vt.timeline) {
     issues.error('AUDIO_NO_VOICE', 'timeline.json', '', `no current voice timeline (${vt.reason}); run reel voice ${p.id} first`);
-    return { ok: false, issues: issues.items };
+    return { ok: false, issues: issues.items, dir, project: p };
   }
   const templates = await TemplateRegistry.discover([cfg.paths.templates]);
   const res = await resolveProject(dir, { templates, themesDir: cfg.paths.themes, timeline: vt.timeline, preferCanvas2d: cfg.render.preferCanvas2d });
   issues.add(res.issues);
-  if (!res.ok || !res.resolved || !res.theme) return { ok: false, issues: issues.items };
-
-  let since = Date.now();
+  if (!res.ok || !res.resolved || !res.theme) return { ok: false, issues: issues.items, dir, project: p };
+  const foley = res.theme.manifest.foley ?? {};
   const events = await extractEvents(res.resolved, templates, res.theme.manifest as unknown as ThemeData);
-  const built = buildAudioTimeline(p, vt.timeline, events, res.theme.manifest.foley ?? {}, cfg.audio);
+  const built = buildAudioTimeline(p, vt.timeline, events, foley, cfg.audio);
   const atl = built.timeline;
   for (const u of built.unmapped) issues.warn('SFX_UNMAPPED', 'theme.json', '/foley', `${u.count} "${u.type}" event(s) have no foley recipe in theme "${p.theme}" and stay silent`);
   const tv = schemaValidator('audiotimeline', 1);
   if (!tv(atl)) {
     issues.add(ajvErrorsToIssues(tv.errors, 'audio-timeline.json', 'AUDIO_TIMELINE_INVALID'));
-    return { ok: false, issues: issues.items };
+    return { ok: false, issues: issues.items, dir, project: p };
   }
+  const mp = musicPlan(p, cfg.audio);
+  let music: AudioDescriptor['music'] = { kind: mp.kind, bpm: mp.bpm, key: mp.key, seed: mp.seed };
+  if (mp.kind === 'preset') music = { ...music, preset: mp.preset!, dur: atl.dur };
+  if (mp.kind === 'asset') {
+    const a = (p.assets ?? []).find(x => x.id === mp.asset);
+    if (!a || a.type !== 'audio') {
+      issues.error('MUSIC_ASSET', PROJECT_FILE, '/music/asset', `music asset "${mp.asset}" is not an audio asset of the project`);
+      return { ok: false, issues: issues.items, dir, project: p };
+    }
+    music = { ...music, asset: a.id, sha256: await sha256File(path.join(dir, a.path)) };
+  }
+  const descriptor: AudioDescriptor = {
+    audioEngine: AUDIO_ENGINE_VERSION,
+    engine: ENGINE_VERSION,
+    ffmpeg: await ffmpegVersion(cfg),
+    lemoCommit: readGitCommit(cfg.lemo.path)?.sha ?? null, // effects come from Lemo's sfx.py
+    timeline: atl,
+    narration: vt.timeline.lines.map(l => ({ id: l.id, sha256: l.audio!.sha256 })),
+    music,
+    sfx: built.sfxRecipes,
+  };
+  return {
+    ok: true, issues: issues.items, project: p, dir, identity: sha(descriptor), descriptor, timeline: atl, voiceTimeline: vt.timeline,
+    unmapped: built.unmapped, events: { all: events.length, mapped: events.filter(e => foley[e.type]).length },
+  };
+}
+
+export async function runAudio(cfg: EngineConfig, target: string, opts: AudioOptions = {}): Promise<AudioResult> {
+  const t0 = Date.now();
+  const timings: Record<string, number> = {};
+  const mark = (k: string, since: number): void => { timings[k] = Date.now() - since; };
+  let since = Date.now();
+  const plan = await planAudio(cfg, target);
+  const issues = new IssueList();
+  issues.add(plan.issues);
+  if (!plan.ok) return { ok: false, issues: issues.items };
+  const p = plan.project!;
+  const dir = plan.dir;
+  const vt = { timeline: plan.voiceTimeline! };
+  const atl = plan.timeline!;
+  const built = { sfxRecipes: plan.descriptor!.sfx, unmapped: plan.unmapped! };
   mark('timeline', since);
 
   // ---- registry: narration, music, effects ----
@@ -115,11 +183,7 @@ export async function runAudio(cfg: EngineConfig, target: string, opts: AudioOpt
   const cacheRoot = path.join(cfg.paths.cache, 'audio');
   const mp = musicPlan(p, cfg.audio);
   if (mp.kind === 'asset') {
-    const a = (p.assets ?? []).find(x => x.id === mp.asset);
-    if (!a || a.type !== 'audio') {
-      issues.error('MUSIC_ASSET', PROJECT_FILE, '/music/asset', `music asset "${mp.asset}" is not an audio asset of the project`);
-      return { ok: false, issues: issues.items };
-    }
+    const a = (p.assets ?? []).find(x => x.id === mp.asset)!;
     await reg.addExternal(cfg, 'music', 'music', path.join(dir, a.path), path.join(cacheRoot, 'external'), `project asset ${a.id}`);
   } else if (mp.kind === 'preset') {
     const params = { v: AUDIO_ENGINE_VERSION, preset: mp.preset, dur: atl.dur, bpm: mp.bpm, key: mp.key, seed: mp.seed };
@@ -141,7 +205,7 @@ export async function runAudio(cfg: EngineConfig, target: string, opts: AudioOpt
   mark('registry', since);
 
   // ---- cache ----
-  const ffv = await ffmpegVersion(cfg);
+  const ffv = plan.descriptor!.ffmpeg;
   const key = sha({ audio: AUDIO_ENGINE_VERSION, engine: ENGINE_VERSION, ffmpeg: ffv, timeline: atl, sources: reg.list().map(e => [e.id, e.sha256]) });
   const outDir = audioDirFor(cfg, p.id);
   const reportFile = path.join(outDir, 'report.json');
@@ -185,7 +249,7 @@ export async function runAudio(cfg: EngineConfig, target: string, opts: AudioOpt
   const narrationFiles = reg.list().filter(e => e.kind === 'narration').map(e => e.file);
   const an = await runAudioJob<{ results: Analysis[] }>(cfg, { op: 'analyze', files: [masterFile, premixFile, ...narrationFiles], silenceDb: -60, minSilence: 1.5 });
   const [mA, pA, ...inA] = an.results as [Analysis, Analysis, ...Analysis[]];
-  const mapped = events.filter(e => (res.theme!.manifest.foley ?? {})[e.type]).length;
+  const mapped = plan.events!.mapped;
   const qc = runQc({
     timeline: atl,
     sourceDurations: Object.fromEntries(reg.list().map(e => [e.id, e.duration])),
