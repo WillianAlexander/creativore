@@ -10,6 +10,8 @@ import { AgentError } from './errors.js';
 import { detectHardware } from './hardware/detect.js';
 import { resolveHome } from './paths.js';
 import { validateJob } from './jobs/validate.js';
+import { Coordinator } from './jobs/coordinator.js';
+import { JobStore, type JobState } from './jobs/store.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -19,11 +21,17 @@ usage:
   reel-agent doctor [--verify] [--json]       inspect hardware and Blender; --verify runs Cycles tests and saves capabilities.json
   reel-agent capabilities [--json]            show the saved report and whether its machine fingerprint is fresh
   reel-agent job validate <manifest> [--json] validate a PNG-sequence job manifest (validation never writes)
+  reel-agent job submit <manifest> [--request-id <id>] [--json]
+  reel-agent job list [--state <s>] [--json]
+  reel-agent job status <id> [--events] [--json]
+  reel-agent job cancel <id> [--json]
+  reel-agent coordinator status [--json]
+  reel-agent coordinator recover [--dry-run] [--break-lock <instanceId>] [--json]
   reel-agent version                          print the agent version
   reel-agent help                             show this help
 
-Home: REEL_AGENT_HOME overrides agent.local.json and agent.config.json; otherwise Windows uses %LOCALAPPDATA%\\ReelEngine\\Agent and Linux uses $XDG_DATA_HOME/reel-engine/agent or ~/.local/share/reel-engine/agent. Relative configured homes resolve from the repository root. doctor creates the home only with --verify; job validate never creates it.
-Exit codes: 0 usable/valid (doctor without --verify and without fresh verification exits 0 when Blender is ok, with a “not verified” note); 1 diagnosis failed, report missing, or job invalid; 2 usage or configuration error. A failed GPU backend does not change the doctor exit code.`;
+Home: REEL_AGENT_HOME overrides agent.local.json and agent.config.json; otherwise Windows uses %LOCALAPPDATA%\\ReelEngine\\Agent and Linux uses $XDG_DATA_HOME/reel-engine/agent or ~/.local/share/reel-engine/agent. Relative configured homes resolve from the repository root. doctor creates the home only with --verify; read-only job/coordinator commands never create it.
+Exit codes: 0 success; 1 rejected/invalid/conflict/failed validation/integrity; 2 usage or configuration error; 3 coordinator or job lock busy (retry later). A failed GPU backend does not change the doctor exit code. Jobs are stored and validated but are not executed in 7.2.`;
 
 type Args = string[];
 function takeFlag(args: Args, name: string): boolean {
@@ -132,6 +140,98 @@ async function validate(args: Args): Promise<number> {
   else process.stdout.write(`${issues.map(formatIssue).join('\n')}\n`);
   return result.ok ? 0 : 1;
 }
+function agentServices(): { cfg: ReturnType<typeof loadAgentConfig>; home: string; store: JobStore; coordinator: Coordinator } {
+  const cfg = loadAgentConfig({ repoRoot: REPO_ROOT });
+  const home = resolveHome(cfg, process.env, REPO_ROOT);
+  const store = new JobStore({ home, lockWaitMs: cfg.coordinator?.lockWaitMs ?? 5000 });
+  return { cfg, home, store, coordinator: new Coordinator({ repoRoot: REPO_ROOT, home, config: cfg }) };
+}
+function printJson(value: unknown): void { process.stdout.write(`${JSON.stringify(value, null, 2)}\n`); }
+function idRequired(args: Args, command: string): string {
+  const id = args.shift();
+  if (!id) throw new AgentError('USAGE', `${command} needs a job id`);
+  return id;
+}
+async function jobCommand(args: Args): Promise<number> {
+  const action = args.shift();
+  if (action === 'validate') return validate(args);
+  if (!['submit', 'list', 'status', 'cancel'].includes(action ?? '')) throw new AgentError('USAGE', `unknown job command: ${action ?? ''}`, 'usage: see reel-agent help');
+  const json = takeFlag(args, '--json');
+  const services = agentServices();
+  if (action === 'submit') {
+    let requestId: string | null = null;
+    const requestIndex = args.indexOf('--request-id');
+    if (requestIndex >= 0) {
+      args.splice(requestIndex, 1);
+      requestId = args.splice(requestIndex, 1)[0] ?? null;
+      if (!requestId) throw new AgentError('USAGE', 'job submit --request-id needs an id');
+    }
+    const manifest = args.shift();
+    if (!manifest) throw new AgentError('USAGE', 'job submit needs a manifest file');
+    rejectExtra(args);
+    let text: string;
+    try { text = fs.readFileSync(path.resolve(manifest), 'utf8'); }
+    catch (cause) { throw new AgentError('MANIFEST_INVALID', `cannot read manifest: ${(cause as Error).message}`); }
+    const result = await services.coordinator.submit(text, { source: 'local-cli', requestId });
+    const issues = result.issues ?? [];
+    if (json) printJson({ outcome: result.outcome, job: result.job, issues });
+    else {
+      process.stdout.write(`${result.outcome} ${result.job.id} (${result.job.state})\n`);
+      if (issues.length) process.stdout.write(`${issues.map(formatIssue).join('\n')}\n`);
+    }
+    return result.job.state === 'failed' ? 1 : 0;
+  }
+  if (action === 'list') {
+    let state: string | null = null;
+    const stateIndex = args.indexOf('--state');
+    if (stateIndex >= 0) { args.splice(stateIndex, 1); state = args.splice(stateIndex, 1)[0] ?? null; if (!state) throw new AgentError('USAGE', 'job list --state needs a state'); }
+    rejectExtra(args);
+    const listed = await services.store.list();
+    const jobs = (state ? listed.states.filter(job => job.state === state) : listed.states).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    if (json) printJson({ jobs, findings: listed.findings });
+    else { for (const job of jobs) process.stdout.write(`${job.id} ${job.state} revision ${job.revision}\n`); for (const finding of listed.findings) process.stdout.write(`finding ${finding.code} ${finding.id}: ${finding.detail}\n`); }
+    return listed.findings.length ? 1 : 0;
+  }
+  if (action === 'status') {
+    const events = takeFlag(args, '--events'); const id = idRequired(args, 'job status'); rejectExtra(args);
+    const view = await services.store.read(id);
+    if (json) printJson({ record: view.record, state: view.state, ...(events ? { events: view.events } : {}), consistency: view.consistency, findings: view.findings });
+    else {
+      const state = view.state as JobState;
+      process.stdout.write(`Job: ${state.id}\nState: ${state.state}\nRevision: ${state.revision}\nCreated: ${state.createdAt}\nUpdated: ${state.updatedAt}\n`);
+      if (state.claim) process.stdout.write(`Claim: ${JSON.stringify(state.claim)}\n`);
+      if (state.error) process.stdout.write(`Error: ${state.error.code}: ${state.error.message}\n`);
+      process.stdout.write(`Consistency: ${view.consistency}\n`);
+      for (const finding of view.findings) process.stdout.write(`Finding: ${finding.code}: ${finding.detail}\n`);
+      if (events) for (const event of view.events) process.stdout.write(`Event ${event.seq}: ${event.from ?? '-'} → ${event.to} (${event.op})\n`);
+    }
+    return view.findings.some(finding => finding.code === 'INTEGRITY_FAILED') ? 1 : 0;
+  }
+  const id = idRequired(args, 'job cancel'); rejectExtra(args);
+  const state = await services.coordinator.cancel(id);
+  if (json) printJson({ job: state }); else process.stdout.write(`cancelled ${state.id} (${state.state})\n`);
+  return 0;
+}
+async function coordinatorCommand(args: Args): Promise<number> {
+  const action = args.shift(); const json = takeFlag(args, '--json');
+  if (action !== 'status' && action !== 'recover') throw new AgentError('USAGE', `unknown coordinator command: ${action ?? ''}`, 'usage: see reel-agent help');
+  const services = agentServices();
+  if (action === 'status') {
+    rejectExtra(args);
+    const document = await services.coordinator.status() as any;
+    if (json) printJson(document); else process.stdout.write(`Coordinator: ${document.contract}\nHome: ${document.home}\nLock: ${document.lock.state}\nQueue: ${document.queue.status}\n`);
+    return 0;
+  }
+  const dryRun = takeFlag(args, '--dry-run');
+  let breakLock: string | undefined;
+  const breakIndex = args.indexOf('--break-lock');
+  if (breakIndex >= 0) { args.splice(breakIndex, 1); breakLock = args.splice(breakIndex, 1)[0]; if (!breakLock) throw new AgentError('USAGE', 'coordinator recover --break-lock needs an instance id'); }
+  rejectExtra(args);
+  const actions = await services.coordinator.recover({ dryRun, ...(breakLock ? { breakLock } : {}) });
+  if (json) printJson({ dryRun, actions }); else for (const item of actions) process.stdout.write(`${item.code}${item.jobId ? ` ${item.jobId}` : ''}: ${item.action ?? 'no action'} — ${item.detail}\n`);
+  return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   const args = [...argv];
   if (takeFlag(args, '--help') || takeFlag(args, '-h') || args.length === 0) { rejectExtra(args); process.stdout.write(`${USAGE}\n`); return 0; }
@@ -140,14 +240,15 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'version') { rejectExtra(args); process.stdout.write(`reel-agent ${ENGINE_VERSION}\n`); return 0; }
   if (command === 'doctor') return doctor(args);
   if (command === 'capabilities') return capabilities(args);
-  if (command === 'job') {
-    if (args.shift() !== 'validate') throw new AgentError('USAGE', 'expected: job validate <manifest> [--json]');
-    return validate(args);
-  }
+  if (command === 'job') return jobCommand(args);
+  if (command === 'coordinator') return coordinatorCommand(args);
   throw new AgentError('USAGE', `unknown command: ${command ?? ''}`, 'usage: see reel-agent help');
 }
-main(process.argv.slice(2)).then(code => { process.exitCode = code; }, (error: unknown) => {
+const commandArgs = process.argv.slice(2);
+const jsonErrorCommand = commandArgs.includes('--json') && ((commandArgs[0] === 'job' && commandArgs[1] !== 'validate') || commandArgs[0] === 'coordinator');
+main(commandArgs).then(code => { process.exitCode = code; }, (error: unknown) => {
   const agentError = error instanceof AgentError ? error : new AgentError('USAGE', (error as Error)?.message ?? String(error));
-  process.stderr.write(`reel-agent: ${agentError.message}${agentError.hint ? `\n  → ${agentError.hint}` : ''}\n`);
-  process.exitCode = agentError.code === 'USAGE' ? 2 : 2;
+  if (jsonErrorCommand) printJson({ ok: false, error: { code: agentError.code, message: agentError.message } });
+  else process.stderr.write(`reel-agent: ${agentError.message}${agentError.hint ? `\n  → ${agentError.hint}` : ''}\n`);
+  process.exitCode = agentError.code === 'COORDINATOR_LOCKED' || agentError.code === 'JOB_LOCKED' ? 3 : agentError.code === 'USAGE' || agentError.code.startsWith('CONFIG_') ? 2 : 1;
 });

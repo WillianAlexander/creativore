@@ -121,6 +121,22 @@ node dist/src/agent/cli.js job validate tests/fixtures/agent/job.json --json
 
 `doctor --verify` verifies Blender backends and saves `<home>/capabilities.json`; `doctor` without verification reuses a fresh cached result, or exits 0 when Blender is okay while noting that rendering capability is not verified. `capabilities` reports the saved report's freshness. `job validate` only validates a job manifest (PNG sequences only) and never writes files. Home defaults to `%LOCALAPPDATA%\\ReelEngine\\Agent` on Windows and `$XDG_DATA_HOME/reel-engine/agent` (fallback `~/.local/share/reel-engine/agent`) on Linux; `REEL_AGENT_HOME` overrides these defaults. Relative configured homes resolve from the repository root. Exit codes: `0` usable/valid, `1` failed diagnosis, missing report, or invalid job, `2` usage/configuration error. A failed GPU backend does not fail the global diagnosis when CPU is verified.
 
+### Phase 7.2: local job coordination
+
+Phase 7.2 stores validated jobs and coordinates their state; **jobs are not executed or rendered yet**. Use the following commands:
+
+```sh
+node dist/src/agent/cli.js job submit tests/fixtures/agent/job.json --request-id local-demo
+node dist/src/agent/cli.js job list --state ready
+node dist/src/agent/cli.js job status orbit-test --events
+node dist/src/agent/cli.js job cancel orbit-test --json
+node dist/src/agent/cli.js coordinator status --json
+node dist/src/agent/cli.js coordinator recover --dry-run --json
+node dist/src/agent/cli.js coordinator recover --json
+```
+
+Jobs move through `queued`, `validating`, then `ready` or `failed`; cancellation uses `cancelling` when validation is in progress, otherwise `cancelled`. The state contract also reserves `running`, `interrupted`, and `succeeded` for later execution increments. Exit code `3` means a coordinator or job lock is busy; retry after the other process finishes. Read-only listing, status, and dry-run recovery do not create the agent home.
+
 ## Run the steps one by one
 
 ```powershell
