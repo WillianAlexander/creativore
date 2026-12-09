@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/agent-config.schema.json",
+  "title": "Reel Agent configuration v1",
+  "type": "object",
+  "required": ["contract", "home", "blender", "limits", "allowedEngines", "verify"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": "reel.agentconfig/v1" },
+    "home": { "type": ["string", "null"], "minLength": 1 },
+    "blender": { "type": "object", "required": ["path", "requires"], "additionalProperties": false, "properties": { "path": { "type": ["string", "null"], "minLength": 1 }, "requires": { "type": "string", "minLength": 1 } } },
+    "limits": { "type": "object", "required": ["maxTimeoutSec", "maxFrames", "maxOutputMb", "maxWidth", "maxHeight", "maxSamples"], "additionalProperties": false, "properties": { "maxTimeoutSec": { "type": "integer", "minimum": 1 }, "maxFrames": { "type": "integer", "minimum": 1 }, "maxOutputMb": { "type": "integer", "minimum": 1 }, "maxWidth": { "type": "integer", "minimum": 16 }, "maxHeight": { "type": "integer", "minimum": 16 }, "maxSamples": { "type": "integer", "minimum": 1 } } },
+    "allowedEngines": { "type": "array", "uniqueItems": true, "items": { "enum": ["cycles", "eevee"] } },
+    "verify": { "type": "object", "required": ["backendTimeoutSec", "eeveeTimeoutSec", "listTimeoutSec"], "additionalProperties": false, "properties": { "backendTimeoutSec": { "type": "integer", "minimum": 1 }, "eeveeTimeoutSec": { "type": "integer", "minimum": 1 }, "listTimeoutSec": { "type": "integer", "minimum": 1 } } }
+  }
+}

@@ -1,0 +1,1 @@
+{"contract":"reel.agentjob/v1","id":"orbit-test","kind":"blender.render","scene":{"template":"reference-orbit","version":1,"params":{}},"profile":{"width":1920,"height":1080,"fps":24,"frames":{"start":1,"end":24}},"ext":{"blender":{"engine":"cycles","samples":32,"denoise":true,"seed":0,"device":"cpu"}},"limits":{"timeoutSec":3600,"maxOutputMb":1000},"output":{"format":"png"}}

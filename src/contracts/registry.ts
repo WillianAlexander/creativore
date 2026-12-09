@@ -6,7 +6,7 @@ import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.
 import addFormatsModule from 'ajv-formats';
 import { IssueList, type Issue } from './issues.js';
 
-export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved' | 'voice' | 'audiotimeline' | 'audioreport' | 'production' | 'preparelock' | 'render' | 'mux' | 'finalqc' | 'productionreport';
+export type ContractKind = 'project' | 'scenes' | 'template' | 'theme' | 'timeline' | 'resolved' | 'voice' | 'audiotimeline' | 'audioreport' | 'production' | 'preparelock' | 'render' | 'mux' | 'finalqc' | 'productionreport' | 'agentconfig' | 'agentjob' | 'agentcapabilities';
 
 interface ContractSpec {
   /** Major versions this engine reads, newest last. */
@@ -30,6 +30,9 @@ export const CONTRACTS: Record<ContractKind, ContractSpec> = {
   mux: { supported: [1], schemaFile: v => `v${v}/mux.schema.json` },
   finalqc: { supported: [1], schemaFile: v => `v${v}/final-qc.schema.json` },
   productionreport: { supported: [1], schemaFile: v => `v${v}/production-report.schema.json` },
+  agentconfig: { supported: [1], schemaFile: v => `v${v}/agent-config.schema.json` },
+  agentjob: { supported: [1], schemaFile: v => `v${v}/agent-job.schema.json` },
+  agentcapabilities: { supported: [1], schemaFile: v => `v${v}/agent-capabilities.schema.json` },
 };
 
 /** Upgrades a document from major N to N+1. None exist yet: v1 is the first contract. */

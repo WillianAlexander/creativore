@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/agent-job.schema.json",
+  "title": "Reel Agent job v1",
+  "type": "object",
+  "required": ["contract", "id", "kind", "scene", "profile", "ext", "limits", "output"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": "reel.agentjob/v1" },
+    "id": { "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/slug" },
+    "kind": { "const": "blender.render" },
+    "scene": { "type": "object", "required": ["template", "version", "params"], "additionalProperties": false, "properties": { "template": { "$ref": "https://reel-engine.local/schemas/v1/common.schema.json#/$defs/slug" }, "version": { "type": "integer", "minimum": 1 }, "params": { "type": "object" } } },
+    "profile": { "type": "object", "required": ["width", "height", "fps", "frames"], "additionalProperties": false, "properties": { "width": { "type": "integer", "minimum": 16, "multipleOf": 2 }, "height": { "type": "integer", "minimum": 16, "multipleOf": 2 }, "fps": { "enum": [24, 25, 30, 50, 60] }, "frames": { "type": "object", "required": ["start", "end"], "additionalProperties": false, "properties": { "start": { "type": "integer", "minimum": 1 }, "end": { "type": "integer", "minimum": 1 } } } } },
+    "ext": { "type": "object", "required": ["blender"], "additionalProperties": false, "properties": { "blender": { "type": "object", "required": ["engine", "samples", "denoise", "seed", "device"], "additionalProperties": false, "properties": { "engine": { "enum": ["cycles", "eevee"] }, "samples": { "type": "integer", "minimum": 1, "maximum": 4096 }, "denoise": { "type": "boolean" }, "seed": { "type": "integer", "minimum": 0 }, "device": { "enum": ["cpu", "verified-gpu"] } } } } },
+    "limits": { "type": "object", "required": ["timeoutSec", "maxOutputMb"], "additionalProperties": false, "properties": { "timeoutSec": { "type": "integer", "minimum": 1 }, "maxOutputMb": { "type": "integer", "minimum": 1 } } },
+    "output": { "type": "object", "required": ["format"], "additionalProperties": false, "properties": { "format": { "const": "png" } } }
+  }
+}

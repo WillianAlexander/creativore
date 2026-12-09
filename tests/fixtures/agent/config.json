@@ -1,0 +1,1 @@
+{"contract":"reel.agentconfig/v1","home":null,"blender":{"path":null,"requires":">=4.5.0 <4.6.0"},"limits":{"maxTimeoutSec":7200,"maxFrames":2400,"maxOutputMb":20000,"maxWidth":3840,"maxHeight":2160,"maxSamples":4096},"allowedEngines":["cycles"],"verify":{"backendTimeoutSec":120,"eeveeTimeoutSec":120,"listTimeoutSec":60}}
