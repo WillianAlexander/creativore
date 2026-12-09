@@ -76,7 +76,7 @@ Exit codes: 0 success, 1 failed diagnosis or invalid job, 2 usage or configurati
 
 ## 8. Increment 7.2 — Local Coordinator and Job State Manager (design approved, not implemented)
 
-Scope: receive, validate, persist, list, inspect and cancel pending jobs; locks; idempotency; recovery. Nothing is rendered: `running`, `interrupted` and `succeeded` exist in the model for 7.3 but no 7.2 operation reaches them except `recover` acting on a state it finds on disk.
+Scope: receive, validate, persist, list, inspect and cancel pending jobs; locks; idempotency; recovery. Nothing is rendered: `running`, `interrupted` and `succeeded` remain in the model for 7.3; 7.2 does not transition into or out of `running` or `interrupted`, and `recover` reports either state found on disk as "not handled in 7.2" without touching it.
 
 ### 8.1 Components
 
@@ -108,10 +108,12 @@ Terminal: `succeeded`, `failed`, `cancelled` — never reopened by an ordinary o
 | `ready` | `running` | executor | takes the execution lease | 7.3 |
 | `running` | `succeeded` / `failed` / `interrupted` | executor | holds the lease | 7.3 |
 | `running` | `cancelling` | cancel | lease untouched; the executor observes it | 7.3 |
-| `running` | `interrupted` | recover | lease holder dead | implemented, reachable only from a state found on disk |
+| `running` | `interrupted` | recover | lease holder dead | 7.3/7.4 (execution lease required; not implemented in 7.2) |
 | `interrupted` | `ready` / `failed` | resume / operator | — | 7.3 |
 
 Cancelling an already `cancelled` job returns it unchanged (exit 0); cancelling another terminal job is `JOB_TERMINAL` (exit 1).
+
+A validation claim is `{ kind: "validation", instanceId, pid, hostname, platform, processStart, at }`: a per-process UUID, PID, hostname, platform, Linux process start time or null, and the ISO timestamp recorded. It is required in `validating` and in `cancelling` reached from `validating`, and cleared when leaving those states. A missing or invalid claim in either state is a reported inconsistency, not evidence that its owner died. Recovery may return `validating → queued` or complete `cancelling → cancelled` only when the claim is positively classified dead.
 
 **Cancellation during validation.** `submit` holds `coordinator.lock` only to create the job folder and releases it before validating. The validator never holds a lock while validating: (1) under `job.lock`, `queued → validating` records the claim and the new revision r, lock released; (2) validation runs unlocked; (3) under `job.lock` the coordinator re-reads the state: only if it is still `validating` at revision r does it write `ready` or `failed`; if it finds `cancelling` it writes `cancelling → cancelled`; anything else, it writes nothing and reports. A late validation therefore can never overwrite `cancelling` or `cancelled`, and `cancel` is recorded immediately.
 
@@ -120,7 +122,7 @@ Cancelling an already `cancelled` job returns it unchanged (exit 0); cancelling 
 | Id | File | Content |
 |---|---|---|
 | `reel.agentjobrecord/v1` | `job.json`, immutable | `id`, `receivedAt`, `source` (`local-cli` \| `remote`), `requestId` (nullable), `manifestSha256` (RFC 8785 canonical form), `manifest` — validated by `$ref` to `agent-job.schema.json`, so `reel.agentjob/v1` is not duplicated |
-| `reel.agentjobstate/v1` | `state.json` | `id`, `state`, `revision` (integer ≥ 1), `createdAt`, `updatedAt`, `manifestSha256`, `lastEventSeq`, `lastEventHash`, `claim` (`{ kind: "validation", instanceId, pid, hostname, at }` or null), `error` (`{ code, message, issues? }` or null) |
+| `reel.agentjobstate/v1` | `state.json` | `id`, `state`, `revision` (integer ≥ 1), `createdAt`, `updatedAt`, `manifestSha256`, `lastEventSeq`, `lastEventHash`, `claim` (`{ kind: "validation", instanceId, pid, hostname, platform, processStart, at }` or null), `error` (`{ code, message, issues? }` or null) |
 | `reel.agentjobevent/v1` | one line of `events.jsonl` | `seq` (= revision it produces), `at`, `op` (`received` \| `transition` \| `recovered`), `from`, `to`, `revision`, `actor` (`instanceId`, `pid`, `source`), `requestId`, `reason`, `prev` (sha256 of the previous line's bytes; first line: 64 zeros) |
 | `reel.agentqueue/v1` | `coordinator/queue.json` | `generatedAt`, `entries` (`id`, `state`, `revision`, `receivedAt`), FIFO by `receivedAt` then `id`; never authoritative |
 | `reel.agentlock/v1` | `coordinator/coordinator.lock`, `jobs/<id>/job.lock` | `kind` (`coordinator` \| `job`), `instanceId`, `pid`, `hostname`, `platform`, `createdAt`, `command`, `agentVersion`, `processStart` (Linux start time or null) |
@@ -152,7 +154,7 @@ Invariants checked by `job status` and `recover`: `state.revision == state.lastE
 - Created with exclusive create (`wx`). Order is always coordinator → job; a command that needs the coordinator lock after touching a job releases `job.lock` first (e.g. `cancel` updates the queue afterwards, best effort), so no two locks are ever taken in the opposite order.
 - Waiting: up to `coordinator.lockWaitMs` (default 5000, configurable), then `COORDINATOR_LOCKED` / `JOB_LOCKED` with the holder → **exit 3**.
 - Configuration: `reel.agentconfig/v1` gains an optional `coordinator` object (`lockWaitMs` default 5000, `maxManifestBytes` default 1048576); it is optional with defaults, so every existing agent configuration stays valid.
-- Classification: `held-live` (same host, process alive; on Linux the recorded start time must match, so a reused pid is not mistaken for the holder), `held-dead` (same host, process gone), `held-unknown` (other host, unreadable or undeterminable). **Age never makes a lock stale.** Ordinary commands never break a lock.
+- Classification: `held-live` (same host, process alive; on Linux a recorded start time must match, so a reused PID is not mistaken for the holder), `held-dead` (same host and `process.kill(pid, 0)` returns `ESRCH`, or a recorded Linux start time positively differs), `held-unknown` (other host or insufficient/invalid evidence). `EPERM` and successful process probes are not proof of death; on Linux with missing/unreadable start information, an extant PID is live. Any missing/invalid identity field is unknown. Never classify dead without positive evidence. **Age never makes a lock stale.** Ordinary commands never break a lock.
 - `coordinator recover` breaks only locks it re-classifies as `held-dead` at that moment; a `held-unknown` lock needs `--break-lock <instanceId>` with the exact id. Breaking renames the lock to `<name>.broken-<instanceId>` (only one rename can win, so two recoveries cannot both take it) before a new lock is created.
 - **Execution lease (7.3):** a separate file with the same identity fields plus the job revision it started from. The executor holds the lease for the whole render but takes `job.lock` only for each state write; `cancel` never waits for the lease — it writes `cancelling` under `job.lock`, and the executor checks the state between frames and stops. A lease whose holder is dead lets `recover` move `running → interrupted`.
 
@@ -183,9 +185,9 @@ Only repairs whose cause is certain are applied; everything else is reported and
 | `job.json` does not re-hash to `manifestSha256` | **`INTEGRITY_FAILED`**, files preserved |
 | `validating` with a dead claim holder | `validating → queued` (event `recovered`) |
 | `cancelling` whose claim holder is dead (7.2) or whose execution lease holder is dead (7.3) | `cancelling → cancelled` (event `recovered`) |
-| `cancelling`, `validating` or `running` with no claim or lease at all | **`INTEGRITY_FAILED`**, reported, untouched (cause unknown) |
-| `running` with a dead lease holder (7.3 lease; in 7.2 only a state found on disk) | `running → interrupted` (event `recovered`) |
-| a claim or lock whose holder is `held-unknown` | reported; untouched without `--break-lock` |
+| `validating` or `cancelling` without a valid validation claim | reported inconsistency; untouched (cause unknown) |
+| `running` or `interrupted` found on disk | reported as **"not handled in 7.2"**; untouched |
+| a claim or lock whose holder is `held-unknown` | reported; never modified automatically |
 | leftover `.tmp` files and `.incoming-*` folders of dead instances | removed |
 | `queue.json` missing, invalid or different from the scan | rebuilt from the state files |
 

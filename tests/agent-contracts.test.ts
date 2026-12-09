@@ -20,7 +20,9 @@ test('agent contracts validate fixtures and preserve every existing registry ent
   for (const [kind, doc] of [['agentconfig',fixture('config.json')], ['agentjob',fixture('job.json')], ['agentcapabilities',fixture('capabilities.json')]] as const) {
     assert.equal(validateDocument(doc, kind, 'fixture.json').ok, true);
   }
-  assert.deepEqual(Object.keys(CONTRACTS), [...expected, 'agentconfig', 'agentjob', 'agentcapabilities']);
+  // later increments may add kinds after these; the 7.1 ones must stay first and in this order
+  const v72 = ['agentjobrecord', 'agentjobstate', 'agentjobevent', 'agentqueue', 'agentlock', 'agentcoordinator'];
+  assert.deepEqual(Object.keys(CONTRACTS), [...expected, 'agentconfig', 'agentjob', 'agentcapabilities', ...v72]);
   assert.deepEqual(compileParamsSchema({ type: 'object', properties: {}, additionalProperties: false }).error, null);
 });
 
