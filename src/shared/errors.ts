@@ -7,6 +7,11 @@ export type EngineErrorCode =
   | 'PROCESS_TIMEOUT'
   | 'PROCESS_FAILED'
   | 'LEMO_NOT_FOUND'
+  | 'DEPENDENCY_NOT_READY'
+  | 'PRODUCTION_LOCKED'
+  | 'PREPARE_STALE'
+  | 'STAGE_FAILED'
+  | 'QC_FAILED'
   | 'USAGE';
 
 export class EngineError extends Error {
