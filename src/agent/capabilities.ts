@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validateDocument } from '../contracts/registry.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
+import { writeFileAtomic } from './store/atomic.js';
 import type { BlenderFacts } from './blender/diagnose.js';
 import type { HardwareFacts } from './hardware/detect.js';
 
@@ -122,21 +123,7 @@ export function buildCapabilities(
 export function saveCapabilities(home: string, document: unknown): void {
   fs.mkdirSync(home, { recursive: true });
   const file = path.join(home, 'capabilities.json');
-  const temporary = path.join(
-    home,
-    `.capabilities-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`,
-  );
-
-  try {
-    fs.writeFileSync(temporary, `${JSON.stringify(document, null, 2)}\n`, { flag: 'wx' });
-    fs.renameSync(temporary, file);
-  } finally {
-    try {
-      fs.unlinkSync(temporary);
-    } catch {
-      // The rename already removed the temporary file.
-    }
-  }
+  writeFileAtomic(file, `${JSON.stringify(document, null, 2)}\n`);
 }
 
 /** Load a schema-valid report and indicate whether its fingerprint still matches. */
