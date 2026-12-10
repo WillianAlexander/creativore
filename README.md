@@ -157,6 +157,18 @@ node dist/src/agent/cli.js artifacts verify orbit-test --json
 
 Without an id, `job run` executes the first ready job; no ready job is an `idle` success. `job resume` is explicit and reports compatible identity, reusable frames and publication status; it never declares interrupted work successful by itself. `job status` includes progress while `progress.json` exists, then the published result summary and attempt record after success. `coordinator recover` safely cleans up interrupted executions; run `job resume <id>` before running one again. Exit codes: `0` succeeded/idle, `1` failed/cancelled/not-runnable/integrity, `2` usage/configuration, `3` lease or lock held, `130` interrupted by Ctrl-C/SIGTERM.
 
+### Import a published render as an image-sequence project
+
+`media.sequence` preloads every declared PNG before the player signals `READY`; `fps` holds the final frame, `stretch` maps the sequence over the narration scene, and `loop` repeats it. The standalone bridge checks the succeeded job, publication and hashes, then validates and atomically publishes a new project without overwriting an existing one.
+
+Windows (PowerShell; build first):
+```powershell
+node dist/src/bridge/cli.js import --job orbit-smoke --parent build\e2e\projects --id orbit-smoke-film --title "Orbit smoke" --narration "Esta es una demostración de una secuencia de imágenes tridimensionales." --fit stretch --fps 24 --expect-frames 4 --expect-size 1280x720 --json
+node dist/src/cli/reel.js validate build\e2e\projects\orbit-smoke-film
+```
+
+Bridge exit codes: `0` imported, `1` rejected job/publication/project, `2` usage. Imported PNGs are copied into the project (not streamed lazily by the template); large sequences therefore require storage and image-decoding memory proportional to the sequence.
+
 ## Run the steps one by one
 
 ```powershell
