@@ -92,7 +92,7 @@ test('the engine templates are discovered, valid, canvas2d and on runtime api 1'
   const reg = await TemplateRegistry.discover([TEMPLATES]);
   assert.deepEqual(reg.issues, []);
   const list = reg.list();
-  assert.deepEqual(list.map(t => t.id), ['explainer.bullets', 'explainer.stat', 'explainer.timeline', 'explainer.title']);
+  assert.deepEqual(list.map(t => t.id), ['explainer.bullets', 'explainer.stat', 'explainer.timeline', 'explainer.title', 'media.sequence']);
   for (const t of list) {
     assert.equal(t.valid, true, `${t.id}: ${JSON.stringify(reg.issuesOf(t.id))}`);
     assert.equal(t.kind, 'canvas2d');
@@ -123,5 +123,5 @@ test('several roots merge; a duplicate id across roots is an error and the first
   assert.equal(title.ok && title.template.manifest.version, '1.2.0', 'fixture root registered first');
   assert.equal(pick(reg.get('broken.manifest')), 'TEMPLATE_INVALID');
   const added = await (await TemplateRegistry.discover([])).register(TEMPLATES);
-  assert.equal(added.length, 4);
+  assert.equal(added.length, 5);
 });
