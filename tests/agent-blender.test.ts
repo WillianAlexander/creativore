@@ -82,6 +82,21 @@ test('Blender location honors environment, config, then platform default', () =>
   assert.equal(locateBlender(cfg, { repoRoot: root, env: {}, platform: 'freebsd' }), null);
 });
 
+test('macOS Blender location honors env and config, then the /Applications default', () => {
+  const env = { REEL_AGENT_BLENDER: 'env-blender' } as NodeJS.ProcessEnv;
+  assert.deepEqual(locateBlender(cfg, { repoRoot: root, env, platform: 'darwin' }), {
+    path: 'env-blender', source: 'env',
+  });
+  const configured = { ...cfg, blender: { ...cfg.blender, path: '/opt/custom/blender' } };
+  assert.deepEqual(locateBlender(configured, { repoRoot: root, env: {}, platform: 'darwin' }), {
+    path: '/opt/custom/blender', source: 'config',
+  });
+  const macDefault = '/Applications/Blender.app/Contents/MacOS/Blender';
+  const located = locateBlender(cfg, { repoRoot: root, env: {}, platform: 'darwin' });
+  if (fs.existsSync(macDefault)) assert.deepEqual(located, { path: macDefault, source: 'default' });
+  else assert.equal(located, null);
+});
+
 test('Linux Blender environment prepends packaged libraries', () => {
   const env = blenderEnv(root, 'linux');
   assert.ok(env.LD_LIBRARY_PATH?.startsWith(path.join(root, '.tools/linux/libs/usr/lib/x86_64-linux-gnu')));

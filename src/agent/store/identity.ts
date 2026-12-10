@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,17 +12,32 @@ export interface InstanceIdentity {
   at: string;
 }
 
+// On macOS the process start date comes from `ps -o lstart` (full local date, one-second
+// resolution). It is read synchronously here because identity classification is synchronous;
+// the one-second resolution is the only precision limit, mirrored from the Linux jiffies source.
 function readProcessStart(pid: number): string | null {
-  if (process.platform !== 'linux') return null;
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    const close = stat.lastIndexOf(')');
-    if (close < 0) return null;
-    const fields = stat.slice(close + 1).trim().split(/\s+/);
-    return fields[19] ?? null;
-  } catch {
-    return null;
+  if (process.platform === 'linux') {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const close = stat.lastIndexOf(')');
+      if (close < 0) return null;
+      const fields = stat.slice(close + 1).trim().split(/\s+/);
+      return fields[19] ?? null;
+    } catch {
+      return null;
+    }
   }
+  if (process.platform === 'darwin') {
+    try {
+      const result = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000 });
+      if (result.status !== 0 || typeof result.stdout !== 'string') return null;
+      const line = result.stdout.trim();
+      return line ? line.split(/\s+/).join(' ') : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 let identity: InstanceIdentity | undefined;
@@ -66,6 +82,13 @@ export function classifyHolder(holder: Partial<HolderIdentity>): 'live' | 'dead'
   if (holder.platform === 'linux' && holder.processStart !== null) {
     const start = readProcessStart(holder.pid!);
     if (start !== null) return start === holder.processStart ? 'live' : 'dead';
+  }
+  if (holder.platform === 'darwin' && holder.processStart !== null) {
+    const start = readProcessStart(holder.pid!);
+    // A recorded start date we can no longer read leaves identity unverifiable: never assume
+    // this is still the original process, so a PID reused since then cannot be taken for live.
+    if (start === null) return 'unknown';
+    return start === holder.processStart ? 'live' : 'dead';
   }
   return 'live';
 }

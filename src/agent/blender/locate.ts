@@ -27,6 +27,12 @@ export function locateBlender(
     return { path: configuredPath, source: 'config' };
   }
 
+  // macOS installs Blender as an app bundle at a fixed absolute path, not inside the repo.
+  if (opts.platform === 'darwin') {
+    const macDefault = '/Applications/Blender.app/Contents/MacOS/Blender';
+    return fs.existsSync(macDefault) ? { path: macDefault, source: 'default' } : null;
+  }
+
   const relativePath = opts.platform === 'win32'
     ? '.tools/win/blender-4.5.17-windows-x64/blender.exe'
     : opts.platform === 'linux'
