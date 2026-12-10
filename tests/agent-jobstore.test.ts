@@ -263,3 +263,24 @@ test('event append crash is visible as state-behind after lock release', async (
     assert.equal(view.events.length, 2);
   } finally { ctx.close(); }
 });
+
+test('resume clears execution state, allows a fresh attempt, and preserves identity within that attempt', async () => {
+  const ctx = setup();
+  const first = { leaseId: 'lease-resume-1', executionId: 'execution-resume-1', attempt: 1, startedAt: new Date().toISOString(), artifactsSha256: null };
+  const next = { leaseId: 'lease-resume-2', executionId: 'execution-resume-2', attempt: 2, startedAt: new Date().toISOString(), artifactsSha256: null };
+  try {
+    await ctx.store.create(manifest, manifestHash, { source: 'local-cli', requestId: null });
+    await ctx.store.transition('orbit-test', 'validating', { expectedRevision: 1, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null, claim });
+    await ctx.store.transition('orbit-test', 'ready', { expectedRevision: 2, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null });
+    await ctx.store.transition('orbit-test', 'running', { expectedRevision: 3, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution: first });
+    await ctx.store.transition('orbit-test', 'interrupted', { expectedRevision: 4, actor: 'recover', source: 'recover', reason: 'test interruption', requestId: null });
+    const resumed = await ctx.store.transition('orbit-test', 'ready', { expectedRevision: 5, actor: 'resume', source: 'local-cli', reason: 'test resume', requestId: null });
+    assert.equal(resumed.execution, null);
+    const running = await ctx.store.transition('orbit-test', 'running', { expectedRevision: 6, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution: next });
+    assert.deepEqual(running.execution, next);
+    await assert.rejects(ctx.store.transition('orbit-test', 'interrupted', { expectedRevision: 7, actor: 'executor', source: 'local-cli', reason: null, requestId: null, execution: { ...next, executionId: 'mutated-execution' } }), { code: 'INTEGRITY_FAILED' });
+    const events = fs.readFileSync(path.join(ctx.home, 'jobs', 'orbit-test', 'events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(events.find((event: any) => event.from === 'interrupted' && event.to === 'ready')?.execution, null);
+    assert.deepEqual(events.at(-1).execution, next);
+  } finally { ctx.close(); }
+});

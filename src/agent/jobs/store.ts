@@ -96,8 +96,10 @@ export class JobStore {
       if (to === 'running' && state.state === 'ready' && !options.execution) throw new AgentError('INTEGRITY_FAILED', 'state running requires an execution identity');
       if (state.state === 'running' && !state.execution) throw new AgentError('INTEGRITY_FAILED', 'state running requires an execution identity');
       if (to === 'cancelled' && options.actor === 'executor' && !state.execution) throw new AgentError('INTEGRITY_FAILED', 'executor cancellation requires an execution identity');
-      if (options.execution && state.execution && (options.execution.leaseId !== state.execution.leaseId || options.execution.executionId !== state.execution.executionId || options.execution.attempt !== state.execution.attempt || options.execution.startedAt !== state.execution.startedAt)) throw new AgentError('INTEGRITY_FAILED', 'execution identity cannot change during a transition');
-      const execution = to === 'running' && state.state === 'ready' ? options.execution! : options.execution ?? state.execution ?? null;
+      const startsNewExecution = state.state === 'ready' && to === 'running';
+      if (!startsNewExecution && options.execution && state.execution && (options.execution.leaseId !== state.execution.leaseId || options.execution.executionId !== state.execution.executionId || options.execution.attempt !== state.execution.attempt || options.execution.startedAt !== state.execution.startedAt)) throw new AgentError('INTEGRITY_FAILED', 'execution identity cannot change during a transition');
+      const clearsExecutionOnResume = state.state === 'interrupted' && to === 'ready' && options.actor === 'resume';
+      const execution = clearsExecutionOnResume ? null : startsNewExecution ? options.execution! : options.execution ?? state.execution ?? null;
       const now = new Date().toISOString();
       const event: JobEvent = { contract: 'reel.agentjobevent/v1', seq: revision, at: now, op: options.source === 'recover' ? 'recovered' : 'transition', from: state.state, to, revision, actor: { instanceId: this.identity.instanceId, pid: this.identity.pid, source: options.actor === 'executor' ? 'executor' : options.source }, requestId: options.requestId, reason: options.reason, prev: state.lastEventHash, claim: nextClaim, execution, error: options.error ?? null };
       const line = buildEvent(event);

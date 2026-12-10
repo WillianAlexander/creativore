@@ -112,12 +112,19 @@ test('dead validating/cancelling claims recover, while live, unknown, missing cl
       if (kind === 'missing') { await ctx.store.transition('orbit-test', 'validating', { expectedRevision: 1, actor: 'coordinator', source: 'local-cli', reason: null, requestId: null, claim: deadClaim() }); const stateFile = path.join(dir, 'state.json'); const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); state.claim = null; fs.writeFileSync(stateFile, JSON.stringify(state)); }
       if (kind === 'running' || kind === 'interrupted') { const stateFile = path.join(dir, 'state.json'); const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as JobState; const event: JobEvent = { contract: 'reel.agentjobevent/v1', seq: 2, at: new Date().toISOString(), op: 'transition', from: 'queued', to: kind === 'running' ? 'running' : 'interrupted', revision: 2, actor: { instanceId: 'test-instance', pid: process.pid, source: 'local-cli' }, requestId: null, reason: null, prev: state.lastEventHash, claim: null, error: null }; const line = buildEvent(event); appendLine(path.join(dir, 'events.jsonl'), line); state.state = kind === 'running' ? 'running' : 'interrupted'; state.revision = 2; state.lastEventSeq = 2; state.lastEventHash = lineHash(line); fs.writeFileSync(stateFile, JSON.stringify(state)); }
       const before = fs.readFileSync(path.join(dir, 'state.json'));
+      const treeBefore = snapshot(dir);
       const actions = await ctx.coordinator.recover({ dryRun: false });
       const state = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
       if (kind === 'dead-validating') { assert.equal(state.state, 'queued'); assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'events.jsonl'), 'utf8').trim().split('\n').at(-1)!).op, 'recovered'); }
       else if (kind === 'dead-cancelling') assert.equal(state.state, 'cancelled');
       else { assert.deepEqual(fs.readFileSync(path.join(dir, 'state.json')), before); assert.ok(actions.length > 0); }
-      if (kind === 'running' || kind === 'interrupted') assert.ok(actions.some(action => action.detail === 'not handled in 7.2'));
+      if (kind === 'running') {
+        assert.ok(actions.some(action => action.code === 'INTEGRITY_FAILED' && action.detail.includes('running state has no execution lease')));
+        assert.deepEqual(snapshot(dir), treeBefore, 'running without a lease remains byte-identical');
+      }
+      if (kind === 'interrupted') {
+        assert.ok(actions.some(action => action.code === 'INTERRUPTED_NO_LEASE' && action.action === null));
+      }
       if (kind === 'unknown') assert.ok(actions.some(action => action.detail.includes('held-unknown')));
       if (kind === 'missing') assert.ok(actions.some(action => action.code === 'CLAIM_INCONSISTENT'));
     } finally { ctx.close(); }

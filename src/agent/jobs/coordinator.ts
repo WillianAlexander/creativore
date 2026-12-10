@@ -11,6 +11,8 @@ import { writeFileAtomic } from '../store/atomic.js';
 import { JobStore, type JobRecord, type JobState } from './store.js';
 import { lineHash, readEvents } from './events.js';
 import { rebuildQueue, queueStatus, type QueueStatus } from './queue.js';
+import { classifyLease, readLease, releaseLease } from '../exec/lease.js';
+import { inspectProcess, killProcessTree } from '../exec/procinfo.js';
 
 export interface CoordinatorOptions {
   repoRoot: string;
@@ -85,6 +87,11 @@ export class Coordinator {
     } else state = latest;
     await this.refreshQueue();
     return { outcome: 'created', job: state, ...(!result.ok ? { issues: result.issues } : {}) };
+  }
+
+  async resume(id: string): Promise<unknown> {
+    const { resumeJob } = await import('../exec/resume.js');
+    return resumeJob({ repoRoot: this.root, home: this.home, config: this.config }, id);
   }
 
   async cancel(id: string): Promise<JobState> {
@@ -183,9 +190,12 @@ export class Coordinator {
           await this.inspectJobRecovery(entry.name, target, act);
         } else {
           const held = await acquireLock(jobLockFile, 'job', { waitMs: this.waitMs, command: 'agent recover job' });
-          let pending: { to: 'queued' | 'cancelled'; revision: number } | undefined;
+          let pending: { to: 'queued' | 'cancelled' | 'interrupted'; revision: number; reason: string; leaseId?: string } | undefined;
           try { pending = await this.recoverJob(entry.name, target, act, false); } finally { await held.release(); }
-          if (pending) await this.store.transition(entry.name, pending.to, { expectedRevision: pending.revision, actor: 'recover', source: 'recover', reason: 'validation claim owner is dead', requestId: null, claim: null });
+          if (pending) {
+            await this.store.transition(entry.name, pending.to, { expectedRevision: pending.revision, actor: 'recover', source: 'recover', reason: pending.reason, requestId: null, claim: null });
+            if (pending.leaseId) releaseLease(target, pending.leaseId);
+          }
         }
         if (!options.dryRun) {
           for (const name of fs.readdirSync(target)) if (name.endsWith('.tmp') || name.includes('.tmp.')) { fs.unlinkSync(path.join(target, name)); act(entry.name, 'LEFTOVER_TEMP', 'removed', name); }
@@ -203,7 +213,7 @@ export class Coordinator {
 
   private async inspectJobRecovery(id: string, dir: string, act: (id: string | null, code: string, action: string | null, detail: string) => void): Promise<void> { await this.recoverJob(id, dir, act, true); }
 
-  private async recoverJob(id: string, dir: string, act: (id: string | null, code: string, action: string | null, detail: string) => void, dryRun: boolean): Promise<{ to: 'queued' | 'cancelled'; revision: number } | undefined> {
+  private async recoverJob(id: string, dir: string, act: (id: string | null, code: string, action: string | null, detail: string) => void, dryRun: boolean): Promise<{ to: 'queued' | 'cancelled' | 'interrupted'; revision: number; reason: string; leaseId?: string } | undefined> {
     let record: JobRecord;
     let state: JobState;
     let history: ReturnType<typeof readEvents>;
@@ -237,7 +247,51 @@ export class Coordinator {
         state = next;
       }
     } else if (state.revision !== last.revision || state.lastEventHash !== lineHash(history.lines[state.revision - 1] ?? '')) { act(id, 'INTEGRITY_FAILED', null, 'state and event history do not agree'); return; }
-    if (state.state === 'running' || state.state === 'interrupted') { act(id, 'NOT_HANDLED_7_2', null, 'not handled in 7.2'); return; }
+    if (['running', 'interrupted', 'succeeded', 'failed', 'cancelled', 'ready'].includes(state.state) || (state.state === 'cancelling' && state.execution)) {
+      const lease = readLease(dir);
+      if (state.state === 'running' && !lease) { act(id, 'INTEGRITY_FAILED', null, 'running state has no execution lease'); return; }
+      if (state.state === 'interrupted' && !lease) { act(id, 'INTERRUPTED_NO_LEASE', null, 'interrupted state has no lease; left unchanged'); return; }
+      if (lease === 'invalid') { act(id, 'INTEGRITY_FAILED', null, 'execution lease is invalid'); return; }
+      if (lease && state.execution?.leaseId !== lease.leaseId && state.state !== 'ready') { act(id, 'INTEGRITY_FAILED', null, 'execution leaseId does not match state'); return; }
+      if (state.state === 'ready' && lease && lease.child) { act(id, 'INTEGRITY_FAILED', null, 'ready state has lease with child'); return; }
+      if (!lease) return;
+      const classified = await classifyLease(lease);
+      if (classified.executor === 'live') { act(id, 'EXECUTOR_LIVE', null, 'execution lease owner is live'); return; }
+      if (classified.executor === 'unknown') { act(id, 'EXECUTOR_UNKNOWN', null, 'execution lease owner is unknown'); return; }
+      if (classified.child === 'unknown') { act(id, 'CHILD_UNKNOWN', null, 'child identity is unknown; left untouched'); return; }
+      if (classified.child === 'verified-live') {
+        act(id, 'ORPHAN_CHILD', dryRun ? 'kill verified child then recover' : 'kill verified child then recover', `verified Blender child pid=${lease.child!.pid}`);
+        if (dryRun) return;
+        await killProcessTree(lease.child!.pid);
+        const deadline = Date.now() + 5000;
+        let gone = false;
+        while (Date.now() < deadline) {
+          const info = await inspectProcess(lease.child!.pid);
+          if (info.status === 'gone' || info.processStart !== lease.child!.processStart) { gone = true; break; }
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        if (!gone) { act(id, 'CHILD_NOT_GONE', null, 'verified child did not exit within 5000ms'); return; }
+      }
+      if (state.state === 'running') {
+        act(id, 'RECOVER_RUNNING', 'running → interrupted', classified.child === 'verified-live' ? 'verified child terminated' : 'executor and child are dead');
+        return dryRun ? undefined : { to: 'interrupted', revision: state.revision, reason: 'recovered after executor termination', leaseId: lease.leaseId };
+      }
+      if (state.state === 'cancelling' && state.execution) {
+        act(id, 'RECOVER_CANCELLING', 'cancelling → cancelled', 'execution owner is dead');
+        return dryRun ? undefined : { to: 'cancelled', revision: state.revision, reason: 'recovered cancellation after executor termination', leaseId: lease.leaseId };
+      }
+      if (['interrupted', 'succeeded', 'failed', 'cancelled'].includes(state.state)) {
+        act(id, 'RELEASE_TERMINAL_LEASE', 'remove lease', `state is already ${state.state}`);
+        if (!dryRun) releaseLease(dir, lease.leaseId);
+        return;
+      }
+      if (state.state === 'ready' && !lease.child) {
+        act(id, 'RELEASE_READY_LEASE', 'remove lease', 'dead lease created before state transition');
+        if (!dryRun) releaseLease(dir, lease.leaseId);
+        return;
+      }
+      return;
+    }
     if (state.state === 'validating' || state.state === 'cancelling') {
       const claim = state.claim;
       if (!claim || !validateClaim(claim)) { act(id, 'CLAIM_INCONSISTENT', null, `${state.state} has no valid validation claim`); return; }
@@ -245,7 +299,7 @@ export class Coordinator {
       if (classification === 'unknown' || classification === 'live') { act(id, 'CLAIM_HELD', null, `validation claim is held-${classification}`); return; }
       const nextState = state.state === 'validating' ? 'queued' : 'cancelled';
       act(id, 'DEAD_VALIDATION_CLAIM', dryRun ? `${state.state} → ${nextState}` : `${state.state} → ${nextState}`, 'claim owner is dead');
-      if (!dryRun) return { to: nextState, revision: state.revision };
+      if (!dryRun) return { to: nextState, revision: state.revision, reason: 'validation claim owner is dead' };
     }
     return undefined;
   }

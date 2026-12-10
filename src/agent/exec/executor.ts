@@ -13,9 +13,12 @@ import { runProcess } from '../../process/runner.js';
 import { acquireLease, recordChild, releaseLease } from './lease.js';
 import { attemptDir, recordFrame, writeAttempt, writeProgress } from './attempt.js';
 import { validatePng } from './png.js';
-import { publish, removeLeftovers } from './publish.js';
+import { completePublication, inspectPublication, publish, removeLeftovers } from './publish.js';
+import { readFrameRecords, verifyFrames } from './attempt.js';
 import { processStartOf } from './procinfo.js';
 import { checkBackend } from './backend.js';
+import { validateDocument } from '../../contracts/registry.js';
+import { writeFileAtomic } from '../store/atomic.js';
 
 export interface ExecutorOptions {
   repoRoot: string;
@@ -108,11 +111,54 @@ export class Executor {
     const attemptDoc: Record<string, any> = { contract: 'reel.agentattempt/v1', jobId: candidate.id, attempt, executionId, leaseId: lease.leaseId, identity, startedAt, endedAt: null, outcome: 'running', exitCode: null, error: null, reusedFrames: [], renderedFrames: [] };
     const attemptLog = path.join(dir, 'logs', `attempt-${attempt}.json`);
     writeAttempt(workDir, attemptDoc);
+    fs.writeFileSync(attemptLog, `${JSON.stringify(attemptDoc, null, 2)}\n`);
     const frames = framesOf(manifest);
+    const previousPlanFile = path.join(dir, 'logs', `resume-${attempt - 1}.json`);
+    let resumePlan: any = null;
+    if (fs.existsSync(previousPlanFile)) {
+      try { resumePlan = JSON.parse(fs.readFileSync(previousPlanFile, 'utf8')); } catch { resumePlan = null; }
+    }
+    const previousWork = path.join(dir, 'work', `attempt-${attempt - 1}`);
+    if (resumePlan?.compatible && JSON.stringify(resumePlan.identity) === JSON.stringify(identity)) {
+      const requested = Array.isArray(resumePlan.reusableFrames) ? resumePlan.reusableFrames.filter((n: unknown) => frames.includes(Number(n))).map(Number) : [];
+      const verified = verifyFrames(previousWork, requested, manifest.profile);
+      const sourceRecords = readFrameRecords(previousWork).records;
+      for (const n of verified.ok) {
+        const source = path.join(previousWork, 'frames', `frame_${String(n).padStart(4, '0')}.png`);
+        const check = validatePng(source, manifest.profile);
+        if (!check.ok || check.sha256 !== sourceRecords.get(n)?.sha256) continue;
+        const target = path.join(workDir, 'frames', `frame_${String(n).padStart(4, '0')}.png`);
+        fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
+        recordFrame(workDir, n, { sha256: check.sha256, bytes: check.bytes });
+        attemptDoc.reusedFrames.push(n);
+      }
+    }
+    const pendingFrames = frames.filter(n => !attemptDoc.reusedFrames.includes(n));
+    let completed = attemptDoc.reusedFrames.length;
     const runFile = path.join(workDir, `run-${executionId}.json`);
     const sceneFile = path.join(this.root, template.script);
-    const runDoc = { schema: 'reel.exp.blender/v1', profile: manifest.profile, ext: { blender: { engine: 'cycles', samples: manifest.ext.blender.samples, denoise: manifest.ext.blender.denoise, seed: manifest.ext.blender.seed, threads: this.config.executor.threads } }, frames, outDir: path.join(workDir, 'frames'), executionId };
+    const runDoc = { schema: 'reel.exp.blender/v1', profile: manifest.profile, ext: { blender: { engine: 'cycles', samples: manifest.ext.blender.samples, denoise: manifest.ext.blender.denoise, seed: manifest.ext.blender.seed, threads: this.config.executor.threads } }, frames: pendingFrames, outDir: path.join(workDir, 'frames'), executionId };
     fs.writeFileSync(runFile, `${JSON.stringify(runDoc, null, 2)}\n`);
+    if (resumePlan?.compatible && JSON.stringify(resumePlan.identity) === JSON.stringify(identity) && (resumePlan.publication === 'staged' || resumePlan.publication === 'published')) {
+      const publication = inspectPublication(dir, resumePlan.executionId);
+      if (publication.status === resumePlan.publication) {
+        completePublication(dir, resumePlan.executionId);
+        const artifactsFile = path.join(dir, 'artifacts', 'result', 'artifacts.json');
+        const artifactsDoc = JSON.parse(fs.readFileSync(artifactsFile, 'utf8')) as Record<string, any>;
+        artifactsDoc.executionId = executionId;
+        artifactsDoc.attempt = attempt;
+        artifactsDoc.identity = identity;
+        if (!validateDocument(artifactsDoc, 'agentartifacts', artifactsFile).ok) throw new AgentError('INTEGRITY_FAILED', 'resumed publication artifacts are invalid');
+        writeFileAtomic(artifactsFile, `${JSON.stringify(artifactsDoc, null, 2)}\n`);
+        const completedPublication = inspectPublication(dir, executionId);
+        if (completedPublication.status !== 'published' || !completedPublication.artifactsSha256) throw new AgentError('INTEGRITY_FAILED', 'resumed publication failed verification');
+        attemptDoc.outcome = 'succeeded'; attemptDoc.endedAt = new Date().toISOString(); attemptDoc.exitCode = 0;
+        fs.writeFileSync(attemptLog, `${JSON.stringify(attemptDoc, null, 2)}\n`);
+        await this.store.transition(candidate.id, 'succeeded', { expectedRevision: running.revision, actor: 'executor', source: 'local-cli', reason: 'resumed verified publication', requestId: null, execution: { ...execution, artifactsSha256: completedPublication.artifactsSha256 } });
+        releaseLease(dir, lease.leaseId);
+        return { outcome: 'succeeded', jobId: candidate.id, reason: 'resumed verified publication' };
+      }
+    }
     const currentTemplate = templateStatus(manifest.scene.template, manifest.scene.version, this.root);
     if (currentTemplate.status !== 'available') return this.finish(dir, candidate, running, lease, attemptDoc, attemptLog, workDir, 'failed', 'BACKEND_UNAVAILABLE', currentTemplate.detail);
 
@@ -123,7 +169,6 @@ export class Executor {
     let terminal: 'failed' | 'cancelled' | 'interrupted' = 'failed';
     let failure: string | null = null;
     let lastFrameAt = Date.now();
-    let completed = 0;
     let done = false;
     let frameError: string | null = null;
     const logFile = path.join(dir, 'logs', `blender-${attempt}.log`);
@@ -157,6 +202,7 @@ export class Executor {
             completed += 1;
             lastFrameAt = Date.now();
             writeProgress(workDir, { contract: 'reel.agentprogress/v1', jobId: candidate.id, attempt, leaseId: lease.leaseId, executionId, currentFrame: n, totalFrames: frames.length, completedFrames: completed, lastFrameAt: new Date(lastFrameAt).toISOString(), updatedAt: new Date().toISOString() });
+            fs.writeFileSync(attemptLog, `${JSON.stringify(attemptDoc, null, 2)}\n`);
             const maxBytes = manifest.limits.maxOutputMb * 1024 * 1024;
             const size = fs.readdirSync(path.join(workDir, 'frames')).reduce((sum, name) => sum + fs.statSync(path.join(workDir, 'frames', name)).size, 0);
             if (size > maxBytes) { frameError = 'OUTPUT_LIMIT'; abort.abort(); }
