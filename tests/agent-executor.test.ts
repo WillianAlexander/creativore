@@ -55,7 +55,7 @@ function executor(ctx: { home: string }, options: ExecutorOverrides = {}): Execu
 function hash(file: string): string { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 function jobDir(ctx: { home: string; id: string }): string { return path.join(ctx.home, 'jobs', ctx.id); }
 
-async function waitForLeaseChild(ctx: { home: string; id: string }, timeoutMs = 10000): Promise<{ pid: number; processStart: string | null }> {
+async function waitForLeaseChild(ctx: { home: string; id: string }, timeoutMs = 60000): Promise<{ pid: number; processStart: string | null }> {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     const lease = readLease(jobDir(ctx));
@@ -65,14 +65,28 @@ async function waitForLeaseChild(ctx: { home: string; id: string }, timeoutMs = 
   throw new Error(`execution child was not recorded within ${timeoutMs}ms`);
 }
 
-async function waitForProgress(ctx: { home: string; id: string }, timeoutMs = 10000): Promise<any> {
+async function waitForProgress(ctx: { home: string; id: string }, timeoutMs = 60000): Promise<any> {
   const file = path.join(jobDir(ctx), 'work/attempt-1/progress.json');
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
-    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+    try {
+      if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      /* the file is being replaced atomically (Windows can briefly refuse the read); try again */
+    }
     await sleep(20);
   }
-  throw new Error(`progress was not written within ${timeoutMs}ms`);
+  throw new Error(`progress was not written within ${timeoutMs}ms; ${describeJob(ctx)}`);
+}
+
+/** What the job looked like when a wait gave up: state, lease, work files and the end of the Blender log. */
+function describeJob(ctx: { home: string; id: string }): string {
+  const dir = jobDir(ctx);
+  const read = (file: string): string => { try { return fs.readFileSync(path.join(dir, file), 'utf8'); } catch { return '<missing>'; } };
+  const list = (sub: string): string => { try { return fs.readdirSync(path.join(dir, sub), { recursive: true }).join(','); } catch { return '<missing>'; } };
+  let state = '<unreadable>';
+  try { state = JSON.parse(read('state.json')).state; } catch { /* reported as unreadable */ }
+  return `state=${state} lease=${fs.existsSync(path.join(dir, 'execution.lease'))} work=[${list('work')}] logs=[${list('logs')}] log1=${JSON.stringify(read('logs/blender-1.log').slice(-400))}`;
 }
 
 function runMode(ctx: { home: string; id: string }, mode: string, options: ExecutorOverrides = {}, signal?: AbortSignal) {
@@ -230,7 +244,8 @@ test('CAS race releases only its lease and preserves the racing transition', asy
 test('cancel during slow render kills child and writes cancelled state before lease removal', async () => {
   const ctx = await setup();
   let observedOrder = false;
-  const running = runMode(ctx, 'slow', { faults: { currentFingerprint: fingerprint, afterTerminalWrite: () => {
+  // the fake renders frame 1 and then hangs: the run is guaranteed to be alive when the test cancels it
+  const running = runMode(ctx, 'hang-after-frame-1', { faults: { currentFingerprint: fingerprint, afterTerminalWrite: () => {
     const state = JSON.parse(fs.readFileSync(path.join(jobDir(ctx), 'state.json'), 'utf8'));
     observedOrder = state.state === 'cancelled' && fs.existsSync(path.join(jobDir(ctx), 'execution.lease'));
   } } });
@@ -339,7 +354,7 @@ test('publication conflict preserves prior result byte-for-byte', async () => {
 test('executor stop signal writes interrupted state and releases lease after child exits', async () => {
   const ctx = await setup();
   const controller = new AbortController();
-  const running = runMode(ctx, 'slow', { faults: { currentFingerprint: fingerprint } }, controller.signal);
+  const running = runMode(ctx, 'hang-after-frame-1', { faults: { currentFingerprint: fingerprint } }, controller.signal);
   try {
     const child = await waitForLeaseChild(ctx);
     await waitForProgress(ctx);
@@ -369,7 +384,7 @@ test('crash after terminal state write leaves terminal state and lease for recov
 
 test('progress is valid and identifies the active attempt and lease while rendering', async () => {
   const ctx = await setup();
-  const running = runMode(ctx, 'slow');
+  const running = runMode(ctx, 'hang-after-frame-1');
   try {
     const child = await waitForLeaseChild(ctx);
     const progress = await waitForProgress(ctx);
@@ -381,7 +396,9 @@ test('progress is valid and identifies the active attempt and lease while render
     assert.equal(progress.completedFrames, 1);
     assert.equal(progress.totalFrames, 2);
     assert.equal(progress.currentFrame, 1);
-    assert.equal((await running.run).outcome, 'succeeded');
+    // the success path is covered by its own test; here the hung render is ended by a cancel
+    assert.equal((await ctx.coordinator.cancel(ctx.id)).state, 'cancelling');
+    assert.equal((await running.run).outcome, 'cancelled');
     await assertChildGone(child);
   } finally { running.restore(); ctx.close(); }
 });

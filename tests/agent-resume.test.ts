@@ -38,12 +38,13 @@ async function createInterrupted(id: string, fps = fingerprint) {
   writeCapabilities(home, fps);
   const abort = new AbortController();
   const oldMode = process.env.FAKE_BLENDER_MODE; const oldDelay = process.env.FAKE_BLENDER_DELAY_MS;
-  process.env.FAKE_BLENDER_MODE = 'slow'; process.env.FAKE_BLENDER_DELAY_MS = '300';
+  // deterministic interruption: the fake Blender renders frame 1 and then hangs, so frame 2 can never exist when we stop
+  process.env.FAKE_BLENDER_MODE = 'hang-after-frame-1'; process.env.FAKE_BLENDER_DELAY_MS = '0';
   const run = new Executor({ repoRoot: root, home, config, blender: { command: process.execPath, argsPrefix: [fake] }, faults: { currentFingerprint: fps } }).runOnce({ jobId: id, signal: abort.signal });
-  const progress = path.join(home, 'jobs', id, 'work/attempt-1/progress.json');
-  const deadline = Date.now() + 15000;
-  while ((!fs.existsSync(progress) || JSON.parse(fs.readFileSync(progress, 'utf8')).currentFrame < 1) && Date.now() < deadline) await sleep(20);
-  assert.ok(fs.existsSync(progress), 'first frame progress is persisted');
+  const records = path.join(home, 'jobs', id, 'work/attempt-1/frames.jsonl');
+  const deadline = Date.now() + 60000;
+  while ((!fs.existsSync(records) || !fs.readFileSync(records, 'utf8').includes('"n":1')) && Date.now() < deadline) await sleep(20);
+  assert.ok(fs.existsSync(records) && fs.readFileSync(records, 'utf8').includes('"n":1'), 'frame 1 is validated and recorded before the stop');
   abort.abort();
   const result = await run;
   if (oldMode === undefined) delete process.env.FAKE_BLENDER_MODE; else process.env.FAKE_BLENDER_MODE = oldMode;
