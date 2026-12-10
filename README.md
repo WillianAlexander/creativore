@@ -135,7 +135,27 @@ node dist/src/agent/cli.js coordinator recover --dry-run --json
 node dist/src/agent/cli.js coordinator recover --json
 ```
 
-Jobs move through `queued`, `validating`, then `ready` or `failed`; cancellation uses `cancelling` when validation is in progress, otherwise `cancelled`. The state contract also reserves `running`, `interrupted`, and `succeeded` for later execution increments. Exit code `3` means a coordinator or job lock is busy; retry after the other process finishes. Read-only listing, status, and dry-run recovery do not create the agent home.
+Jobs move through `queued`, `validating`, then `ready` or `failed`; cancellation uses `cancelling` when validation is in progress, otherwise `cancelled`. Exit code `3` means a coordinator or job lock is busy; retry after the other process finishes. Read-only listing, status, and dry-run recovery do not create the agent home.
+
+### Phase 7.3: local Blender execution
+
+7.3 runs one job per invocation (`--once` is accepted as the sole mode). Only Cycles CPU jobs using `reference-orbit@1` run; GPU and Eevee jobs are refused and remain `ready`. Blender logs are retained in `<home>/jobs/<id>/logs/`; successful PNG results are published to `<home>/jobs/<id>/artifacts/result/`. Successful runs remove `work/`; interrupted runs remain interrupted until explicitly resumed. `coordinator recover` marks interrupted work for later explicit resume and on Linux kills a surviving Blender only when its process identity is verified. Windows process-tree behavior is limited: in the real 7.3 tests Blender ended with the executor in every test; this is observed behavior, not a guarantee for every orphaned process tree.
+
+Windows (PowerShell):
+```powershell
+node dist/src/agent/cli.js job run --once orbit-test --json
+node dist/src/agent/cli.js job resume orbit-test --json
+node dist/src/agent/cli.js artifacts verify orbit-test --json
+```
+
+Linux:
+```sh
+node dist/src/agent/cli.js job run --once orbit-test --json
+node dist/src/agent/cli.js job resume orbit-test --json
+node dist/src/agent/cli.js artifacts verify orbit-test --json
+```
+
+Without an id, `job run` executes the first ready job; no ready job is an `idle` success. `job resume` is explicit and reports compatible identity, reusable frames and publication status; it never declares interrupted work successful by itself. `job status` includes progress while `progress.json` exists, then the published result summary and attempt record after success. `coordinator recover` safely cleans up interrupted executions; run `job resume <id>` before running one again. Exit codes: `0` succeeded/idle, `1` failed/cancelled/not-runnable/integrity, `2` usage/configuration, `3` lease or lock held, `130` interrupted by Ctrl-C/SIGTERM.
 
 ## Run the steps one by one
 

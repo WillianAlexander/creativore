@@ -12,6 +12,8 @@ import { resolveHome } from './paths.js';
 import { validateJob } from './jobs/validate.js';
 import { Coordinator } from './jobs/coordinator.js';
 import { JobStore, type JobState } from './jobs/store.js';
+import { Executor } from './exec/executor.js';
+import { inspectPublication } from './exec/publish.js';
 import { ENGINE_VERSION } from '../shared/meta.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -25,13 +27,16 @@ usage:
   reel-agent job list [--state <s>] [--json]
   reel-agent job status <id> [--events] [--json]
   reel-agent job cancel <id> [--json]
+  reel-agent job run [--once] [<id>] --json
+  reel-agent job resume <id> --json
+  reel-agent artifacts verify <id> --json
   reel-agent coordinator status [--json]
   reel-agent coordinator recover [--dry-run] [--break-lock <instanceId>] [--json]
   reel-agent version                          print the agent version
   reel-agent help                             show this help
 
 Home: REEL_AGENT_HOME overrides agent.local.json and agent.config.json; otherwise Windows uses %LOCALAPPDATA%\\ReelEngine\\Agent and Linux uses $XDG_DATA_HOME/reel-engine/agent or ~/.local/share/reel-engine/agent. Relative configured homes resolve from the repository root. doctor creates the home only with --verify; read-only job/coordinator commands never create it.
-Exit codes: 0 success; 1 rejected/invalid/conflict/failed validation/integrity; 2 usage or configuration error; 3 coordinator or job lock busy (retry later). A failed GPU backend does not change the doctor exit code. Jobs are stored and validated but are not executed in 7.2.`;
+Exit codes: 0 success (including an idle run); 1 rejected/invalid/conflict/failed validation, render failure, cancellation, not-runnable job, or integrity failure; 2 usage or configuration error; 3 coordinator/job lock or execution lease busy (retry later); 130 interrupted job run (Ctrl-C/SIGTERM). A failed GPU backend does not change the doctor exit code. Jobs are not executed by 7.2 commands. 7.3 runs only Cycles CPU jobs using reference-orbit@1; GPU and Eevee jobs are refused and stay ready.`;
 
 type Args = string[];
 function takeFlag(args: Args, name: string): boolean {
@@ -155,6 +160,31 @@ function idRequired(args: Args, command: string): string {
 async function jobCommand(args: Args): Promise<number> {
   const action = args.shift();
   if (action === 'validate') return validate(args);
+  if (action === 'run') {
+    const json = takeFlag(args, '--json');
+    if (!json) throw new AgentError('USAGE', 'job run requires --json');
+    takeFlag(args, '--once'); // 7.3 intentionally supports one job per invocation only.
+    const id = args.shift(); rejectExtra(args);
+    const { cfg, home } = agentServices();
+    const controller = new AbortController();
+    const onInterrupt = (): void => controller.abort();
+    process.once('SIGINT', onInterrupt); process.once('SIGTERM', onInterrupt);
+    let outcome;
+    try { outcome = await new Executor({ repoRoot: REPO_ROOT, home, config: cfg }).runOnce({ ...(id ? { jobId: id } : {}), signal: controller.signal }); }
+    finally { process.removeListener('SIGINT', onInterrupt); process.removeListener('SIGTERM', onInterrupt); }
+    printJson(outcome);
+    if (outcome.outcome === 'succeeded' || outcome.outcome === 'idle') return 0;
+    if (outcome.outcome === 'interrupted') return 130;
+    return 1;
+  }
+  if (action === 'resume') {
+    const json = takeFlag(args, '--json'); if (!json) throw new AgentError('USAGE', 'job resume requires --json');
+    const id = idRequired(args, 'job resume'); rejectExtra(args);
+    const { coordinator } = agentServices();
+    const resumed = await coordinator.resume(id) as { state: string; plan: { compatible: boolean; reusableFrames: number[]; publication: string } };
+    printJson({ outcome: 'resumed', jobId: id, state: resumed.state, plan: resumed.plan });
+    return 0;
+  }
   if (!['submit', 'list', 'status', 'cancel'].includes(action ?? '')) throw new AgentError('USAGE', `unknown job command: ${action ?? ''}`, 'usage: see reel-agent help');
   const json = takeFlag(args, '--json');
   const services = agentServices();
@@ -195,12 +225,35 @@ async function jobCommand(args: Args): Promise<number> {
   if (action === 'status') {
     const events = takeFlag(args, '--events'); const id = idRequired(args, 'job status'); rejectExtra(args);
     const view = await services.store.read(id);
-    if (json) printJson({ record: view.record, state: view.state, ...(events ? { events: view.events } : {}), consistency: view.consistency, findings: view.findings });
+    const state = view.state as JobState;
+    const dir = path.join(services.home, 'jobs', id);
+    let progress: unknown;
+    const progressFile = state.execution ? path.join(dir, 'work', `attempt-${state.execution.attempt}`, 'progress.json') : '';
+    if (progressFile && fs.existsSync(progressFile)) {
+      try { progress = JSON.parse(fs.readFileSync(progressFile, 'utf8')); } catch { /* progress is informational only */ }
+    }
+    let resultSummary: unknown;
+    let attempt: unknown;
+    if (state.state === 'succeeded' && state.execution) {
+      const attemptFile = path.join(dir, 'logs', `attempt-${state.execution.attempt}.json`);
+      if (fs.existsSync(attemptFile)) {
+        try { attempt = JSON.parse(fs.readFileSync(attemptFile, 'utf8')); } catch { /* keep status readable if a log is damaged */ }
+      }
+      const artifactsFile = path.join(dir, 'artifacts', 'result', 'artifacts.json');
+      if (fs.existsSync(artifactsFile)) {
+        try {
+          const artifacts = JSON.parse(fs.readFileSync(artifactsFile, 'utf8'));
+          resultSummary = { executionId: artifacts.executionId, frames: artifacts.frames?.length ?? 0, artifactsSha256: state.execution.artifactsSha256 };
+        } catch { /* artifacts verify reports publication corruption */ }
+      }
+    }
+    if (json) printJson({ record: view.record, state: view.state, ...(progress ? { progress } : {}), ...(resultSummary ? { result: resultSummary, attempt } : {}), ...(events ? { events: view.events } : {}), consistency: view.consistency, findings: view.findings });
     else {
-      const state = view.state as JobState;
       process.stdout.write(`Job: ${state.id}\nState: ${state.state}\nRevision: ${state.revision}\nCreated: ${state.createdAt}\nUpdated: ${state.updatedAt}\n`);
       if (state.claim) process.stdout.write(`Claim: ${JSON.stringify(state.claim)}\n`);
       if (state.error) process.stdout.write(`Error: ${state.error.code}: ${state.error.message}\n`);
+      if (progress) process.stdout.write(`Progress: ${JSON.stringify(progress)}\n`);
+      if (resultSummary) process.stdout.write(`Result: ${JSON.stringify(resultSummary)}\nAttempt: ${JSON.stringify(attempt)}\n`);
       process.stdout.write(`Consistency: ${view.consistency}\n`);
       for (const finding of view.findings) process.stdout.write(`Finding: ${finding.code}: ${finding.detail}\n`);
       if (events) for (const event of view.events) process.stdout.write(`Event ${event.seq}: ${event.from ?? '-'} → ${event.to} (${event.op})\n`);
@@ -211,6 +264,19 @@ async function jobCommand(args: Args): Promise<number> {
   const state = await services.coordinator.cancel(id);
   if (json) printJson({ job: state }); else process.stdout.write(`cancelled ${state.id} (${state.state})\n`);
   return 0;
+}
+async function artifactsCommand(args: Args): Promise<number> {
+  const action = args.shift(); const json = takeFlag(args, '--json');
+  if (action !== 'verify') throw new AgentError('USAGE', `unknown artifacts command: ${action ?? ''}`, 'usage: reel-agent artifacts verify <id> --json');
+  if (!json) throw new AgentError('USAGE', 'artifacts verify requires --json');
+  const id = idRequired(args, 'artifacts verify'); rejectExtra(args);
+  const services = agentServices(); const view = await services.store.read(id); const state = view.state as JobState;
+  let inspection: ReturnType<typeof inspectPublication> = { status: 'none' };
+  if (state.execution) inspection = inspectPublication(path.join(services.home, 'jobs', id), state.execution.executionId);
+  if (inspection.status === 'published' && state.state !== 'succeeded') inspection = { status: 'none', detail: 'job state is not succeeded' };
+  const document = { jobId: id, status: inspection.status, ...(inspection.detail ? { detail: inspection.detail } : {}), ...(inspection.artifactsSha256 ? { artifactsSha256: inspection.artifactsSha256 } : {}) };
+  printJson(document);
+  return inspection.status === 'published' ? 0 : 1;
 }
 async function coordinatorCommand(args: Args): Promise<number> {
   const action = args.shift(); const json = takeFlag(args, '--json');
@@ -241,14 +307,15 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'doctor') return doctor(args);
   if (command === 'capabilities') return capabilities(args);
   if (command === 'job') return jobCommand(args);
+  if (command === 'artifacts') return artifactsCommand(args);
   if (command === 'coordinator') return coordinatorCommand(args);
   throw new AgentError('USAGE', `unknown command: ${command ?? ''}`, 'usage: see reel-agent help');
 }
 const commandArgs = process.argv.slice(2);
-const jsonErrorCommand = commandArgs.includes('--json') && ((commandArgs[0] === 'job' && commandArgs[1] !== 'validate') || commandArgs[0] === 'coordinator');
+const jsonErrorCommand = commandArgs.includes('--json') && ((commandArgs[0] === 'job' && commandArgs[1] !== 'validate') || commandArgs[0] === 'coordinator' || commandArgs[0] === 'artifacts');
 main(commandArgs).then(code => { process.exitCode = code; }, (error: unknown) => {
   const agentError = error instanceof AgentError ? error : new AgentError('USAGE', (error as Error)?.message ?? String(error));
   if (jsonErrorCommand) printJson({ ok: false, error: { code: agentError.code, message: agentError.message } });
   else process.stderr.write(`reel-agent: ${agentError.message}${agentError.hint ? `\n  → ${agentError.hint}` : ''}\n`);
-  process.exitCode = agentError.code === 'COORDINATOR_LOCKED' || agentError.code === 'JOB_LOCKED' ? 3 : agentError.code === 'USAGE' || agentError.code.startsWith('CONFIG_') ? 2 : 1;
+  process.exitCode = agentError.code === 'COORDINATOR_LOCKED' || agentError.code === 'JOB_LOCKED' || agentError.code === 'LEASE_HELD' ? 3 : agentError.code === 'USAGE' || agentError.code.startsWith('CONFIG_') ? 2 : 1;
 });
