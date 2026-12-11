@@ -6,4 +6,5 @@ engine.local.json
 agent.local.json
 .venv-lemo-*/
 .tools/
+.atl/
 *.log
