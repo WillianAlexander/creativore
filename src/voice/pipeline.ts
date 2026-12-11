@@ -20,6 +20,7 @@ import { alignWords } from './align.js';
 import { runAsr, whisperLanguage, type AsrResult } from './asr.js';
 import { lemoPython, makeProvider, providerLang, pythonEnv, VoiceError, type ProviderName, type SynthRequest, type VoiceProvider } from './providers.js';
 import { readWavInfo } from './wav.js';
+import { adoptVoice, identifyVoiceReuse, VOICE_REUSE_FILE, type IdentifiedVoiceReuse, type VoiceReuseIdentity } from './reuse.js';
 
 export interface VoiceOptions {
   /** Override the project's provider (e.g. try edge). */
@@ -32,6 +33,8 @@ export interface VoiceOptions {
   providerFactory?: (name: ProviderName) => VoiceProvider;
   /** Test seam: replaces the speech check. */
   asrRunner?: typeof runAsr;
+  /** Native stage decision; null explicitly freezes the default path. */
+  identifiedReuse?: IdentifiedVoiceReuse | null;
 }
 
 export interface VoiceResult {
@@ -42,6 +45,8 @@ export interface VoiceResult {
   manifest?: VoiceManifest;
   timeline?: Timeline;
   srt?: string;
+  reuseEvidence?: string;
+  reuseIdentity?: VoiceReuseIdentity;
   stats?: { lines: number; synthesised: number; cached: number; providers: Record<string, number>; speech: number; dur: number };
 }
 
@@ -106,6 +111,20 @@ export async function runVoice(cfg: EngineConfig, projectDir: string, opts: Voic
   const p = doc as Project;
   if (p.narration.length === 0) {
     issues.error('NARRATION_EMPTY', PROJECT_FILE, '/narration', 'the project has no narration lines');
+    return { ok: false, issues: issues.items, project: p.id };
+  }
+  try {
+    let identified = opts.identifiedReuse;
+    if (identified === undefined) {
+      const snapshot = await identifyVoiceReuse(cfg, dir, p);
+      identified = snapshot ? { snapshot, expected: snapshot.identity } : null;
+    }
+    if (identified) {
+      if (opts.provider || opts.force || opts.noAsr) throw new Error('voice overrides are incompatible with verified reuse');
+      return adoptVoice(cfg, dir, p, identified, requestFor(cfg, p, p.voice.provider, dir)[0]!, voiceDirFor(cfg, p.id), CACHE_KEY_VERSION);
+    }
+  } catch (e) {
+    issues.error('VOICE_REUSE_INVALID', VOICE_REUSE_FILE, '', (e as Error).message);
     return { ok: false, issues: issues.items, project: p.id };
   }
   const factory = opts.providerFactory ?? ((n: ProviderName) => makeProvider(n, cfg));

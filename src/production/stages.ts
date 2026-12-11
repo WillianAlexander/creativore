@@ -27,7 +27,8 @@ import { stageProject } from '../stage/stage-project.js';
 import { TemplateRegistry } from '../templates/registry.js';
 import { narrationHash } from '../timeline/service.js';
 import { CACHE_KEY_VERSION, loadVoiceTimeline, runVoice, voiceDirFor } from '../voice/pipeline.js';
-import type { StageDef } from './orchestrator.js';
+import { identifyVoiceReuse, type IdentifiedVoiceReuse } from '../voice/reuse.js';
+import type { StageContext, StageDef } from './orchestrator.js';
 
 export interface ProductionPaths {
   project: string;
@@ -137,22 +138,35 @@ export function buildStages(cfg: EngineConfig, projectDir: string): { stages: St
     },
   };
 
+  // The orchestrator hands this exact context from identity() to run().
+  const identifiedVoice = new WeakMap<StageContext, IdentifiedVoiceReuse | null>();
   const voice: StageDef = {
     id: 'voice', version: 1, deps: ['validate'], phase: 'prepare',
-    async identity() {
+    async identity(ctx) {
       const p = proj();
       const recordings = p.voice.provider === 'file' ? p.narration.map(l => [l.id, l.file ? fileSha(path.join(projectDir, (p.assets ?? []).find(a => a.id === l.file)?.path ?? '')) : null]) : [];
+      const snapshot = await identifyVoiceReuse(cfg, projectDir, p);
+      const reuse = snapshot?.identity;
+      identifiedVoice.set(ctx, snapshot ? Object.freeze({ snapshot, expected: snapshot.identity }) : null);
       return {
-        inputs: { narration: narrationHash(p), voice: p.voice, recordings },
+        inputs: { narration: narrationHash(p), voice: p.voice, recordings, ...(reuse ? { reuse } : {}) },
         config: { defaultVoices: cfg.voice.defaultVoices, whisperModel: cfg.voice.whisperModel },
         tools: { lemo: (await tools(cfg)).lemo, cacheKey: CACHE_KEY_VERSION, python: cfg.lemo.python.split(/[\\/]/).slice(-3).join('/') },
       };
     },
-    async run() {
-      const r = await runVoice(cfg, projectDir);
+    async run(ctx) {
+      const identifiedReuse = identifiedVoice.get(ctx);
+      identifiedVoice.delete(ctx);
+      if (identifiedReuse === undefined) throw new EngineError('STAGE_FAILED', 'voice stage execution was not identified');
+      const r = await runVoice(cfg, projectDir, { identifiedReuse });
       if (!r.ok) throw new EngineError('STAGE_FAILED', `voice failed: ${r.issues.filter(i => i.severity === 'error').map(i => `${i.code} ${i.message}`).join('; ')}`);
+      if (r.reuseIdentity !== identifiedReuse?.expected) throw new EngineError('STAGE_FAILED', 'voice output provenance differs from the identified stage');
       const vd = voiceDirFor(cfg, r.project!);
-      return { outputs: [path.join(vd, 'current'), path.join(vd, 'timeline.json'), r.srt!], meta: { stats: r.stats, warnings: r.issues.filter(i => i.severity === 'warning').map(i => i.code) } };
+      const reuseOutputs = r.reuseEvidence ? [path.join(vd, 'voice.json'), r.reuseEvidence] : [];
+      return {
+        outputs: [path.join(vd, 'current'), path.join(vd, 'timeline.json'), r.srt!, ...reuseOutputs],
+        meta: { stats: r.stats, warnings: r.issues.filter(i => i.severity === 'warning').map(i => i.code), ...(r.reuseEvidence ? { reuse: 'verified', reuseIdentity: r.reuseIdentity } : {}) },
+      };
     },
   };
 
