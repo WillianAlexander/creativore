@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://reel-engine.local/director/director.capture.v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "status", "projectId", "revision", "entries", "payload", "revisionDigest"],
+  "properties": {
+    "contract": {"const": "director.capture/v1"},
+    "status": {"const": "SEALED"},
+    "projectId": {"$ref": "#/definitions/slug"},
+    "revision": {"anyOf": [{"$ref": "#/definitions/slug"}, {"type": "integer", "minimum": 1, "maximum": 9007199254740991}]},
+    "revisionDigest": {"$ref": "#/definitions/digest"},
+    "payload": {"type": "string", "pattern": "^\\.capture-[a-f0-9]{32}/payload$"},
+    "entries": {
+      "type": "array", "minItems": 1, "maxItems": 5000,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["path", "size", "sha256", "identity"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "size": {"type": "integer", "minimum": 0, "maximum": 268435456},
+          "sha256": {"$ref": "#/definitions/digest"},
+          "identity": {
+            "type": "object", "additionalProperties": false,
+            "required": ["device", "inode", "mode", "size", "mtimeNs", "ctimeNs", "links"],
+            "properties": {
+              "device": {"type": "string", "pattern": "^\\d+$"},
+              "inode": {"type": "string", "pattern": "^\\d+$"},
+              "mode": {"type": "integer", "minimum": 0, "maximum": 4095},
+              "size": {"type": "integer", "minimum": 0, "maximum": 268435456},
+              "mtimeNs": {"type": "string", "pattern": "^-?\\d+$"},
+              "ctimeNs": {"type": "string", "pattern": "^-?\\d+$"},
+              "links": {"const": 1}
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  }
+}
