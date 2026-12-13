@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://reel-engine.local/director/director.audit-plan.v1.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["contract", "planSha256", "required", "checks"],
+  "properties": {
+    "contract": {"const": "director.audit-plan/v1"},
+    "planSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "required": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"$ref": "#/definitions/check"}, "contains": {"const": "structure"}},
+    "notApplicable": {"type": "object", "propertyNames": {"$ref": "#/definitions/check"}, "additionalProperties": {"type": "string", "minLength": 1}},
+    "checks": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "png": {"type": "object", "additionalProperties": false, "required": ["directory", "inventory"], "properties": {"directory": {"$ref": "#/definitions/path"}, "inventory": {"$ref": "#/definitions/path"}}},
+        "visual": {"type": "object", "additionalProperties": false, "properties": {"subjectBoxes": {"$ref": "#/definitions/path"}}},
+        "temporal": {"type": "object", "additionalProperties": false, "required": ["probe"], "properties": {"probe": {"$ref": "#/definitions/path"}, "nativeQc": {"$ref": "#/definitions/path"}}},
+        "geometry": {"type": "object", "additionalProperties": false, "required": ["fixture"], "properties": {"fixture": {"$ref": "#/definitions/path"}}}
+      }
+    },
+    "allowedRepeats": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["fromFrame", "toFrame", "reason"],
+        "properties": {"fromFrame": {"type": "integer", "minimum": 0}, "toFrame": {"type": "integer", "minimum": 1}, "reason": {"type": "string", "minLength": 1}}
+      }
+    }
+  },
+  "definitions": {
+    "check": {"enum": ["structure", "png", "visual", "temporal", "geometry"]},
+    "path": {"type": "string", "minLength": 1, "maxLength": 220}
+  }
+}

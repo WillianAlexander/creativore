@@ -8,3 +8,5 @@ agent.local.json
 .tools/
 .atl/
 *.log
+__pycache__/
+*.pyc

@@ -1,0 +1,1 @@
+{"target":{"fps":{"num":24,"den":1},"frames":240},"probe":{"streams":[{"codec_type":"video","duration_ts":"260","time_base":"1/24","nb_frames":"260"},{"codec_type":"audio","codec_name":"aac","duration_ts":"520800","time_base":"1/48000"}],"format":{"duration":"10.85"}},"nativeQc":{"status":"PASS"}}

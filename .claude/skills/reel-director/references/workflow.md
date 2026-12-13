@@ -1,0 +1,33 @@
+# Increment 1: brief → plan → new project → structural validation
+
+For the separate read-only Increment 2 workflow on a materialized revision, see [evidence and gates](evidence.md). Do not treat a structural PASS as acceptance.
+
+## Inputs and outputs
+
+Get the brief verbatim, a safe project ID, the intended language and output profile (width, height, FPS, target frame count), the approved route/resources, and explicit permission before materializing. Ask about meaningful unresolved requirements. A request to plan is not permission to write. Never encode an approval as model-authored JSON. The Skill is guidance, not a sandbox; keep Claude Code permissions separate and do not pre-approve Bash or writes in the Skill.
+
+Use one new workspace at `build/director/<project-id>-r<revision>/` with `plan.json` and `project/{project.json,scenes.json,assets/…}`. Native files must retain their existing contracts. Compute and report SHA-256 of the saved plan's bytes, the native project/scene documents and any source publication. Never embed a new Director field in a native manifest. Validation failures do not make the output approved. Keep failed attempts isolated; propose a new revision instead of editing or retrying silently.
+
+## Prepare the plan without running production
+
+1. Read the installed catalog with `node dist/src/cli/reel.js templates --json` and inspect the relevant registered `templates/<id>/template.json`. Use the native manifest's required params, theme and version; do not edit a template or supply an alternate registry. Use `projects/demo-neutral/` as an example, not an output target.
+2. Write a `director.plan/v1` object: `brief` is verbatim, `projectId` and positive `revision` identify this plan, `target.frames` is a **planned** count, and ordered shots describe visual direction, exact proposed narration (`""` for a silent shot) and the route. Shot intervals are zero-based and half-open. Require unique shot IDs, first `fromFrame = 0`, contiguous intervals, positive lengths and last `toFrameExclusive = target.frames`. Check these relations separately from JSON Schema.
+3. Validate against `assets/director.plan.schema.json` using the project's installed Ajv, with strict validation and no extra fields. Cross-check the exact registered template version and approved inputs. Never generate shell commands, approval records, asset paths from the brief, or arbitrary executable fields in the plan.
+
+## Materialize native inputs
+
+- **Registered template:** convert the approved script to native `narration` entries and use native section/scene relationships and the template's `params`. For a silent section, provide its duration from the approved frame interval divided by FPS. For a narrated section, keep the proposed timing in the plan; structural validation never measures narration or proves final duration. For a template that requires assets, use only operator-approved local files with reviewed provenance/license; calculate hashes from bytes and use contained relative paths. If not available, stop rather than fabricate files or licenses.
+- **Published PNG sequence:** require an operator-approved `reel.agentartifacts/v1` publication, an existing job record and successful state with matching execution ID, and a trusted prior artifact digest. The model must not create this inventory or guess hashes. Read the approved agent home as data, not as an argument supplied by the model. Reuse the existing read-only `inspectPublication(jobDir, executionId)` from `dist/src/agent/exec/publish.js`; require `published` and matching manifest digest against state and plan. Do not import or start a job.
+- **PNG details:** reconcile the trusted job profile, the plan and `artifacts.json`: compare first and last frame, count, FPS, width and height; enforce `last - first + 1 == count`; enforce ordered, unique numbers and files and exact declared byte lengths and SHA-256; check the PNG signature and IHDR for each file against the approved resolution. Reject extra or ambiguous frame entries, non-regular files and symlinks. This is structural verification, not visual QC. In increment 1 use `media.sequence` with `fit: "fps"`, matching FPS and zero offset, and one asset per frame in that exact order. Duration mismatch is a decision, not permission to stretch. Preserve actual publication provenance in the native assets; only use a license already approved for those bytes.
+
+### Filesystem boundary
+
+Use helpers from the local runtime (`fs`, `path`, `crypto`) and installed project tooling; do not add a render or import helper. Validate the slug before deriving a path. Resolve the repository and each existing destination ancestor with `realpath`; reject symlinks (including dangling links), traversal and paths outside the approved root. Verify the root is not shared or writable by an unrelated actor. On a source path, require a regular file below the approved real root and reject symlink components before reading. Do not trust path strings, asset declarations, or digests authored by the model.
+
+After all preflight checks, reserve `<project-id>-r<revision>` with an **exclusive directory creation** (`mkdir` without `recursive` for the destination, fail on `EEXIST`); `build/director` may be created only after checking its ancestors. Use native project-relative asset paths, `COPYFILE_EXCL` for copies, `wx` for JSON, and re-hash destination bytes. Do not rename over an existing target. On a failure, report the isolated incomplete path; leave any cleanup or overwrite to a separately authorized operation. These checks are for a controlled local workspace, not a security boundary against concurrent hostile filesystem changes.
+
+## Evidence and errors
+
+Run `node dist/src/cli/reel.js validate build/director/<project-id>-r<revision>/project --json`. Record exit status, stdout and stderr; report actual errors and warnings with JSON pointers. A clean exit and report prove only structural validity. Missing CLI/registry, missing source/provenance, publication/hash/geometry mismatch, duplicate or escaped path and existing destination all stop materialization. Warn on model or validator unavailability and do not infer a pass. Do not invoke `reel-agent doctor --verify`, any agent job or the bridge, write to phases 0–5, or run any command beyond discovery, verification, materialization and native validation.
+
+Claude Code discovers project Skills from `.claude/skills/`. Invoke `/reel-director` explicitly in a session with sandbox/permissions configured by the operator. No package installation, registry artifact or integration is required for this repository-local Skill.
