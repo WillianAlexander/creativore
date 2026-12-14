@@ -65,6 +65,16 @@ function treeSha(dir: string): string | null {
   return sha(files.map(f => [path.relative(dir, f).split(path.sep).join('/'), fileSha(f)]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)));
 }
 
+/**
+ * Content hashes of the assets that reach the stage (`resolved.assets`: the ones the scenes reference), by id.
+ * The resolved scenes only carry paths, so without this, new bytes at the same paths would leave the stage "up to date".
+ */
+export function stagedAssetHashes(projectDir: string, assets: readonly { id: string; path: string }[] | undefined, resolved: unknown): [string, string | null][] {
+  const staged = (resolved as { assets?: { id: string }[] } | null)?.assets ?? [];
+  const byId = new Map((assets ?? []).map(a => [a.id, a.path]));
+  return staged.map(a => [a.id, byId.has(a.id) ? fileSha(path.join(projectDir, byId.get(a.id)!)) : null]);
+}
+
 function readProject(dir: string): Project {
   return JSON.parse(fs.readFileSync(path.join(dir, 'project.json'), 'utf8').replace(/^\uFEFF/, '')) as Project;
 }
@@ -173,13 +183,14 @@ export function buildStages(cfg: EngineConfig, projectDir: string): { stages: St
   const stage: StageDef = {
     id: 'stage', version: 1, deps: ['voice'], phase: 'prepare',
     async identity() {
-      // what the visual stage will contain: the resolved scenes (times from the voice timeline), templates, theme
+      // what the visual stage will contain: the resolved scenes (times from the voice timeline), the bytes of the
+      // assets they reference, templates, theme
       const p = proj();
       const vt = loadVoiceTimeline(cfg, p);
       const templates = await TemplateRegistry.discover([cfg.paths.templates]);
       const r = vt.timeline ? await resolveProject(projectDir, { templates, themesDir: cfg.paths.themes, timeline: vt.timeline }) : null;
       return {
-        inputs: { resolved: r?.resolved ?? null, ok: r?.ok ?? false },
+        inputs: { resolved: r?.resolved ?? null, ok: r?.ok ?? false, assets: stagedAssetHashes(projectDir, p.assets, r?.resolved ?? null) },
         config: {},
         tools: { engine: ENGINE_VERSION, templates: (r?.templates ?? []).map(t => [t.manifest.id, treeSha(t.dir)]), theme: r?.theme ? treeSha(r.theme.dir) : null },
       };
