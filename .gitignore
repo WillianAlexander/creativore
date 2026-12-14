@@ -10,3 +10,14 @@ agent.local.json
 *.log
 __pycache__/
 *.pyc
+
+# clips: media and generated files stay local; clip.json, script.json and subtitles.srt are source
+clips/**/*.mp4
+clips/**/*.mov
+clips/**/*.mkv
+clips/**/*.webm
+clips/**/*.wav
+clips/**/*.mp3
+clips/**/*.m4a
+projects/*/assets/frames/
+projects/grecia-templos-3d/

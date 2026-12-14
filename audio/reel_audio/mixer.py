@@ -1,9 +1,13 @@
-"""Mixer: places tracks on three buses, levels them, ducks music under narration, writes stems and a premix.
+"""Mixer: places tracks on three buses (plus an optional bed), levels them, ducks music under narration, writes
+stems and a premix.
 
 Levels: narration is set so the RMS of its speech parts is `buses.narration.targetRmsDb`; music and effects are set
 relative to that. Ducking is a sidechain from the narration's speech activity with attack/release smoothing; its
 real effect is measured (music RMS during speech vs outside) and reported. The premix keeps ≥ 1 dB of headroom
 (a uniform gain, reported) so the intermediate WAV never clips; loudness is set later by mastering.
+
+The bed bus exists only when the job names it (`buses.bed`): continuous sound that stays under the narration at a
+fixed level relative to it, such as a clip's own sound under a new voice-over. It is not ducked.
 """
 import numpy as np
 from scipy.ndimage import maximum_filter1d
@@ -64,7 +68,7 @@ def smooth(act, attack, release):
 
 def run(job):
     n = int(round(float(job['dur']) * SR))
-    buses = {k: np.zeros((n, 2)) for k in ('narration', 'music', 'sfx')}
+    buses = {k: np.zeros((n, 2)) for k in ('narration', 'music', 'sfx', 'bed')}
     sources = {}
     report = {'tracks': 0, 'skipped': []}
     for tr in job['tracks']:
@@ -72,7 +76,7 @@ def run(job):
         if src not in sources:
             sources[src] = read(job['sources'][src])
         x = sources[src]
-        if tr['bus'] == 'music' and tr.get('until') is not None:
+        if tr['bus'] == 'music' and tr.get('until') is not None:  # only music loops; a bed ends with its source
             x = loop_to(x, int(round((tr['until'] - tr['at']) * SR)))
         place(buses[tr['bus']], x, tr['at'], undb(tr['gainDb']), tr.get('pan', 0.0), tr.get('fadeIn', 0.0), tr.get('fadeOut', 0.0), tr.get('until'))
         report['tracks'] += 1
@@ -94,6 +98,11 @@ def run(job):
     # effects are short: level them by peak, a few dB above the voice RMS target plus the relative level
     fx_gain = undb(voice_level + b['sfx']['levelDb'] + 12) / fx_peak if (fx_peak > 0 and b['sfx']['enabled']) else 0.0
     fx *= fx_gain
+    bed = buses['bed']
+    has_bed = 'bed' in b
+    bed_rms = rms(bed[bed.any(axis=1)]) if bed.any() else 0.0
+    bed_gain = undb(voice_level + b['bed']['levelDb']) / bed_rms if (has_bed and bed_rms > 0) else 0.0
+    bed *= bed_gain
 
     d = job['ducking']
     duck_curve = np.ones(n)
@@ -108,7 +117,7 @@ def run(job):
     quiet = (~speech) & mus.any(axis=1)
     contrast = db(rms(mus[speech])) - db(rms(mus[quiet])) if speech.any() and quiet.any() and mus.any() else None
 
-    pre = nar + mus + fx
+    pre = nar + mus + fx + bed
     nan = int(np.isnan(pre).sum())
     pre = np.nan_to_num(pre)
     peak = float(np.abs(pre).max()) if pre.size else 0.0
@@ -119,10 +128,13 @@ def run(job):
         nar *= headroom
         mus *= headroom
         fx *= headroom
+        bed *= headroom
     stems = job['out']['stems']
     write(stems['narration'], nar)
     write(stems['music'], mus)
     write(stems['sfx'], fx)
+    if has_bed and 'bed' in stems:
+        write(stems['bed'], bed)
     write(job['out']['premix'], pre)
 
     def level(x):
@@ -141,4 +153,7 @@ def run(job):
         'nanSamples': nan,
         'prePeakDb': round(db(peak), 2) if peak > 0 else None,
     })
+    if has_bed:
+        report['gains']['bed'] = round(db(bed_gain), 2) if bed_gain else None
+        report['levels']['bed'] = level(bed)
     return report

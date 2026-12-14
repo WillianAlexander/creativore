@@ -3,6 +3,7 @@
 One JSON job in, one JSON result out. Operations (job["op"]):
   sfx     render effect recipes to WAV        music   render a music bed to WAV
   mix     mix tracks into stems + premix      analyze measure a WAV (peaks, clipping, NaN, DC, silences)
+  transcribe  words and their times in a recording (faster-whisper)
 Deterministic: same job → same bytes. Runs with the engine's Lemo venv (numpy, scipy, soundfile, soxr) and imports
 Lemo-Opuscar's core/audio/sfx.py read-only (job["lib"]).
 """
@@ -24,7 +25,8 @@ def main() -> int:
     if lib:
         sys.path.insert(0, os.path.join(lib, 'core', 'audio'))
     from reel_audio import analyze, mixer, music, sfx_engine
-    ops = {'sfx': sfx_engine.run, 'music': music.run, 'mix': mixer.run, 'analyze': analyze.run}
+    from reel_audio import transcribe
+    ops = {'sfx': sfx_engine.run, 'music': music.run, 'mix': mixer.run, 'analyze': analyze.run, 'transcribe': transcribe.run}
     op = ops.get(job.get('op'))
     if op is None:
         print(f'unknown op {job.get("op")!r}', file=sys.stderr)

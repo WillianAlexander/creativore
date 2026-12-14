@@ -13,6 +13,7 @@ import { projectDirFor, stageProject } from '../stage/stage-project.js';
 import { TemplateRegistry } from '../templates/registry.js';
 import { runVoice } from '../voice/pipeline.js';
 import { runAudio } from '../audio/pipeline.js';
+import { runClipSafe } from '../clip/pipeline.js';
 import * as production from '../production/production.js';
 import { finalQc } from '../package/qc.js';
 import { EngineError } from '../shared/errors.js';
@@ -28,6 +29,9 @@ usage:
   reel voice <project> [--provider kokoro|edge|file] [--no-asr] [--force] [--json]
                                                          narration audio, speech check, voice timeline and SRT
   reel audio <project> [--force] [--json]                  mix narration, music and effects; master to WAV + AAC; QC report
+  reel clip <clip-dir|clip-id> [--script-only] [--rewrite] [--no-asr] [--json]
+                                                         existing video → subtitles, music and narration from a brief
+                                                         (clip.json) → out/<id>/<id>.mp4
   reel produce <project> [--force [stage,…]] [--json]     full production: prepare + run → out/<id>/<id>.mp4
   reel prepare <project> [--force [stage,…]] [--json]     validate → voice → stage; writes prepare.lock.json
   reel run <project> [--stage <id>] [--force [stage,…]] [--json]
@@ -130,6 +134,29 @@ async function main(argv: string[]): Promise<number> {
         if (res.stats) out.push(`${res.stats.lines} lines (${res.stats.synthesised} new, ${res.stats.cached} cached) · speech ${res.stats.speech} s · film ${res.stats.dur} s · ${JSON.stringify(res.stats.providers)}`);
         for (const l of summary.lines) out.push(`  ${l.id.padEnd(10)} ${String(l.duration).padStart(7)} s  ${l.provider}/${l.voice}  asr ${l.asr?.status ?? '-'}${l.asr?.score !== undefined ? ` ${l.asr.score}` : ''}`);
         if (res.srt) out.push(`srt: ${res.srt}`);
+        if (res.issues.length) out.push('', formatIssues(res.issues));
+        process.stdout.write(out.join('\n') + '\n');
+      }
+      return res.ok ? 0 : 1;
+    }
+    case 'clip': {
+      const configArg = takeValue(args, '--config');
+      const scriptOnly = takeFlag(args, '--script-only');
+      const rewrite = takeFlag(args, '--rewrite');
+      const noAsr = takeFlag(args, '--no-asr');
+      const target = args.shift();
+      if (!target) throw new EngineError('USAGE', 'clip needs a clip folder (with clip.json) or the id of one under clips/');
+      if (args.length) throw new EngineError('USAGE', `unexpected argument: ${args[0]}`);
+      const cfg = loadConfig(findConfigFile(process.cwd(), configArg));
+      // a bare id (no path separator) refers to <root>/clips/<id>
+      const dir = /[\\/]/.test(target) || fs.existsSync(path.join(target, 'clip.json')) ? path.resolve(target) : path.join(cfg.root, 'clips', target);
+      const res = await runClipSafe(cfg, dir, { scriptOnly, rewrite, noAsr, ...(json ? {} : { log: (l: string) => process.stdout.write(`${l}\n`) }) });
+      if (json) process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      else {
+        const out: string[] = [];
+        if (res.ok && scriptOnly && res.script) {
+          out.push('', ...res.script.lines.map(l => `  ${l.id}  ${l.text}`), '', `SCRIPT READY → ${res.script.file} (edit it freely, then run without --script-only)`);
+        } else out.push(`${res.ok ? 'CLIP OK' : 'CLIP FAILED'} ${res.clip?.id ?? ''}${res.out ? ` → ${res.out}` : ''}`);
         if (res.issues.length) out.push('', formatIssues(res.issues));
         process.stdout.write(out.join('\n') + '\n');
       }

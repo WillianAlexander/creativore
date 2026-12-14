@@ -35,7 +35,8 @@ test('7.2 schemas validate fixtures, reject unknown properties and targeted inva
     if (kinds.includes(kind as typeof kinds[number]) || ['agentlease', 'agentprogress', 'agentattempt', 'agentartifacts'].includes(kind)) continue;
     assert.deepEqual(spec.supported, [1]);
   }
-  const oldKinds = Object.keys(CONTRACTS).filter(kind => !kinds.includes(kind as typeof kinds[number]) && !['agentlease', 'agentprogress', 'agentattempt', 'agentartifacts'].includes(kind));
+  // kinds added after 7.3 (the clip module) are not part of the set this increment had to preserve
+  const oldKinds = Object.keys(CONTRACTS).filter(kind => !kinds.includes(kind as typeof kinds[number]) && !['agentlease', 'agentprogress', 'agentattempt', 'agentartifacts', 'clip', 'script'].includes(kind));
   assert.equal(oldKinds.length, 18);
 });
 

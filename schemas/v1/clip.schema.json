@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reel-engine.local/schemas/v1/clip.schema.json",
+  "title": "Reel Engine clip (reel.clip/v1)",
+  "description": "An existing video that gets subtitles, background music and, optionally, a narration written from a prompt.",
+  "type": "object",
+  "required": ["contract", "id", "video", "language", "mode"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "contract": { "const": "reel.clip/v1" },
+    "id": { "$ref": "common.schema.json#/$defs/slug" },
+    "video": { "description": "Video file, relative to the clip folder.", "type": "string", "minLength": 1 },
+    "language": { "description": "BCP 47 language of the speech and subtitles (es-ES, en-US…).", "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$" },
+    "mode": {
+      "description": "narrate: a new voice reads a script written from the prompt. transcribe: the speech already in the video is subtitled.",
+      "enum": ["narrate", "transcribe"]
+    },
+    "theme": { "description": "Theme whose subtitle style and fonts are used. Default neutral.", "type": "string" },
+    "script": {
+      "description": "How the narration is written (mode narrate). The result is saved as script.json next to clip.json and can be edited.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "description": "Script writer. Default anthropic.", "type": "string" },
+        "model": { "description": "Model id for that provider. Default: the provider's own.", "type": "string" },
+        "prompt": { "description": "The client's brief: what the narration is about, for whom, in what tone.", "type": "string", "minLength": 1 },
+        "promptFile": { "description": "Text file with the brief, relative to the clip folder (instead of prompt).", "type": "string", "minLength": 1 },
+        "frames": { "description": "Stills of the video sent with the brief so the narration follows the picture. 0 sends none.", "type": "integer", "minimum": 0, "maximum": 20 }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "enum": ["edge", "kokoro"] },
+        "voice": { "type": "string" },
+        "speed": { "type": "number", "minimum": 0.5, "maximum": 2 }
+      }
+    },
+    "original": {
+      "description": "The video's own sound when a narration is added (mode narrate). In mode transcribe it is always kept as the speech.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "keep": { "description": "Keep it as a quiet bed under the narration. Default false (removed).", "type": "boolean" },
+        "level": { "description": "Bed level relative to the narration, dB. Default -20.", "type": "number", "minimum": -60, "maximum": 0 }
+      }
+    },
+    "music": {
+      "type": "object",
+      "required": ["file"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "description": "Audio file, relative to the clip folder. Looped to the length of the video.", "type": "string", "minLength": 1 },
+        "level": { "description": "Level relative to the speech, dB. Default: the engine's.", "type": "number", "minimum": -60, "maximum": 0 },
+        "duck": { "description": "Extra reduction while someone speaks, dB. Default: the engine's.", "type": "number", "minimum": -40, "maximum": 0 }
+      }
+    },
+    "subtitles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "burnIn": { "description": "Draw them on the picture. Default true. A selectable track is always added.", "type": "boolean" },
+        "maxRows": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "maxCharsPerRow": { "type": "integer", "minimum": 12, "maximum": 80 }
+      }
+    }
+  }
+}
