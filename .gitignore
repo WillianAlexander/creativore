@@ -10,3 +10,6 @@ agent.local.json
 *.log
 __pycache__/
 *.pyc
+# Projects generated from films/<id>/ by the reel-3d-scenes skill: rebuilt by make-film.mjs, never committed
+projects/*/assets/frames/
+projects/grecia-templos-3d/
