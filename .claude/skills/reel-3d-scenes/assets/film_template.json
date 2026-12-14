@@ -1,0 +1,34 @@
+{
+  "project": {
+    "id": "my-film",
+    "title": "Título de la película",
+    "description": "Película 3D procedural (Blender headless).",
+    "language": "es-ES",
+    "output": { "width": 1920, "height": 1080, "fps": 24 },
+    "theme": "classical",
+    "voice": { "provider": "edge", "voice": "es-ES-AlvaroNeural", "fallback": "none" },
+    "subtitles": { "burnIn": true, "srt": true, "maxRows": 2 },
+    "timing": { "sectionLead": 1, "lineGap": 0.5, "sectionTail": 0.8, "endHold": 1 },
+    "sections": [
+      { "id": "intro", "title": "Introducción" },
+      { "id": "camino", "title": "El camino" }
+    ],
+    "narration": [
+      { "id": "i1", "section": "intro", "text": "Primera línea de la narración." },
+      { "id": "c1", "section": "camino", "text": "Segunda línea, ya en la segunda sección." },
+      { "id": "c2", "section": "camino", "text": "Tercera línea, que puede marcar un corte." }
+    ]
+  },
+  "labels": {
+    "display": "themes/classical/fonts/Cinzel.ttf",
+    "text": "themes/classical/fonts/AlegreyaSans-Medium.ttf"
+  },
+  "sections": {
+    "intro": [
+      { "shot": "opening", "label": { "style": "title", "kicker": "TEMA", "title": ["Título en una", "o dos líneas"], "appear": 0.5 } }
+    ],
+    "camino": [
+      { "shot": "walk", "label": { "kicker": "ETAPA 1 DE 1", "title": "El camino", "sub": "Una línea corta de contexto" } }
+    ]
+  }
+}
