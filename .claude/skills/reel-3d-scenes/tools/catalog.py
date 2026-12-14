@@ -50,4 +50,17 @@ def ox_three_quarter():
     aim((5.2, -5.6, 2.1), (0.3, 0, 0.9))
 
 
-rk.stills(arg('--out'), [('humans', humans), ('human-walk', human_walk_cycle), ('ox-side', ox_side), ('ox-three-quarter', ox_three_quarter)])
+def swatches():
+    """One block and one ball per textured material, plus a pair of identical blocks to show they do not repeat."""
+    ground()
+    light('day')
+    names = ['marble', 'marble2', 'rock', 'rockdark', 'brick', 'wood', 'roof', 'ox', 'road', 'grass']
+    for i, n in enumerate(names):
+        x, y = (i % 5 - 2) * 2.3, (i // 5) * -3.2
+        box(n, (1.6, 1.6, 1.2), (x, y, 0.6), n, 0.04)
+        ball(n, 0.55, (x, y, 1.75), n)
+    camera(50)
+    aim((0.6, -15.5, 7.2), (0, -1.2, 0.8))
+
+
+rk.stills(arg('--out'), [('materials', swatches), ('humans', humans), ('human-walk', human_walk_cycle), ('ox-side', ox_side), ('ox-three-quarter', ox_three_quarter)])

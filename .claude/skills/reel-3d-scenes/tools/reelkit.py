@@ -55,7 +55,7 @@ def vlerp(a, b, k):
 
 
 # ───────────────────────── materials ─────────────────────────
-# name: (base colour, roughness, metallic). A film may add entries to PALETTE before main().
+# name: (base colour, roughness, metallic[, texture kind]). A film may add entries to PALETTE before main().
 PALETTE = {
     'marble': ((0.80, 0.74, 0.62), 0.55, 0), 'marble2': ((0.68, 0.61, 0.49), 0.6, 0),
     'rock': ((0.42, 0.35, 0.27), 0.9, 0), 'rockdark': ((0.27, 0.23, 0.19), 0.95, 0),
@@ -73,7 +73,130 @@ PALETTE = {
 M = {}
 
 
-def mat(name, color, rough=0.75, metal=0.0):
+# Procedural surface for a material, by name. All are built from noise in object space plus a per-object random
+# offset, so a texture travels with its object and two copies of the same block never show the same pattern.
+TEXTURE = {
+    'marble': 'marble', 'marble2': 'marble', 'rock': 'stone', 'rockdark': 'stone', 'brick': 'stone',
+    'sand': 'ground', 'road': 'ground', 'grass': 'ground', 'wood': 'wood', 'roof': 'tiles', 'ox': 'hide',
+}
+TEXTURES = '--flat' not in argv         # --flat renders plain colours (faster to judge shapes and motion)
+
+
+def _sock(node, name, index):
+    return node.inputs[name] if name in node.inputs else node.inputs[index]
+
+
+def _coords(nt):
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    oi = nt.nodes.new('ShaderNodeObjectInfo')
+    k = nt.nodes.new('ShaderNodeMath')
+    k.operation = 'MULTIPLY'
+    k.inputs[1].default_value = 173.0
+    nt.links.new(oi.outputs['Random'], k.inputs[0])
+    xyz = nt.nodes.new('ShaderNodeCombineXYZ')
+    for i in range(3):
+        nt.links.new(k.outputs[0], xyz.inputs[i])
+    add = nt.nodes.new('ShaderNodeVectorMath')
+    add.operation = 'ADD'
+    nt.links.new(tc.outputs['Object'], add.inputs[0])
+    nt.links.new(xyz.outputs[0], add.inputs[1])
+    return add.outputs[0]
+
+
+def _noise(nt, vec, scale, detail=4.0, rough=0.55, distortion=0.0, stretch=None):
+    if stretch:
+        mp = nt.nodes.new('ShaderNodeMapping')
+        mp.inputs['Scale'].default_value = stretch
+        nt.links.new(vec, mp.inputs['Vector'])
+        vec = mp.outputs[0]
+    n = nt.nodes.new('ShaderNodeTexNoise')
+    nt.links.new(vec, n.inputs['Vector'])
+    _sock(n, 'Scale', 2).default_value = scale
+    _sock(n, 'Detail', 3).default_value = detail
+    _sock(n, 'Roughness', 4).default_value = rough
+    _sock(n, 'Distortion', 6).default_value = distortion
+    return n.outputs[0]
+
+
+def _math(nt, op, a, b=None, clamp_=False):
+    m = nt.nodes.new('ShaderNodeMath')
+    m.operation = op
+    m.use_clamp = clamp_
+    for i, v in enumerate((a, b)):
+        if v is None:
+            continue
+        if isinstance(v, (int, float)):
+            m.inputs[i].default_value = v
+        else:
+            nt.links.new(v, m.inputs[i])
+    return m.outputs[0]
+
+
+def _mix(nt, fac, a, b):
+    """Colour mix; a and b are colours (tuples) or sockets, fac a number or a socket."""
+    m = nt.nodes.new('ShaderNodeMix')
+    m.data_type = 'RGBA'
+    for sock, v in ((m.inputs[0], fac), (m.inputs[6], a), (m.inputs[7], b)):
+        if isinstance(v, (int, float)):
+            sock.default_value = v
+        elif isinstance(v, tuple):
+            sock.default_value = (*v, 1)
+        else:
+            nt.links.new(v, sock)
+    return m.outputs[2]
+
+
+def _bump(nt, bsdf, height, strength, distance=0.05):
+    b = nt.nodes.new('ShaderNodeBump')
+    b.inputs['Strength'].default_value = strength
+    b.inputs['Distance'].default_value = distance
+    nt.links.new(height, b.inputs['Height'])
+    nt.links.new(b.outputs[0], bsdf.inputs['Normal'])
+
+
+def _shade(c, k):
+    return tuple(min(1.0, x * k) for x in c)
+
+
+def texture(m, bsdf, kind, c):
+    nt = m.node_tree
+    v = _coords(nt)
+    if kind == 'marble':                         # soft clouding and thin darker veins, almost no relief
+        cloud = _mix(nt, _noise(nt, v, 0.35, 3.0), _shade(c, 0.90), _shade(c, 1.07))
+        band = _math(nt, 'ABSOLUTE', _math(nt, 'SUBTRACT', _noise(nt, v, 0.34, 5.0, 0.6, 1.4), 0.5))
+        vein = _math(nt, 'SUBTRACT', 1.0, _math(nt, 'DIVIDE', band, 0.022), True)
+        col = _mix(nt, _math(nt, 'MULTIPLY', vein, 0.38), cloud, (c[0] * 0.55, c[1] * 0.53, c[2] * 0.52))
+        _bump(nt, bsdf, _noise(nt, v, 9.0, 2.0), 0.06)
+    elif kind == 'stone':                        # broken rock: strong patches and a rough surface
+        col = _mix(nt, _noise(nt, v, 0.55, 6.0, 0.65), _shade(c, 0.66), _shade(c, 1.22))
+        col = _mix(nt, _math(nt, 'MULTIPLY', _noise(nt, v, 5.0, 2.0), 0.35), col, _shade(c, 0.8))
+        _bump(nt, bsdf, _noise(nt, v, 2.6, 8.0, 0.7), 0.55, 0.12)
+    elif kind == 'ground':                       # large patches of lighter and darker earth, fine grain
+        col = _mix(nt, _noise(nt, v, 0.07, 5.0, 0.6), _shade(c, 0.78), _shade(c, 1.16))
+        col = _mix(nt, _math(nt, 'MULTIPLY', _noise(nt, v, 3.5, 3.0), 0.30), col, _shade(c, 0.82))
+        _bump(nt, bsdf, _noise(nt, v, 6.0, 4.0, 0.7), 0.22, 0.04)
+    elif kind == 'wood':                         # grain running along the piece
+        g = _noise(nt, v, 1.0, 4.0, 0.6, 0.4, stretch=(13.0, 13.0, 0.9))
+        col = _mix(nt, g, _shade(c, 0.66), _shade(c, 1.26))
+        _bump(nt, bsdf, g, 0.25, 0.02)
+    elif kind == 'tiles':                        # rows of roof tiles running down the slope
+        w = nt.nodes.new('ShaderNodeTexWave')
+        w.wave_type = 'BANDS'
+        w.bands_direction = 'X'
+        nt.links.new(v, w.inputs['Vector'])
+        _sock(w, 'Scale', 1).default_value = 2.6
+        _sock(w, 'Distortion', 2).default_value = 0.6
+        col = _mix(nt, w.outputs[0], _shade(c, 0.72), _shade(c, 1.12))
+        col = _mix(nt, _math(nt, 'MULTIPLY', _noise(nt, v, 1.4, 3.0), 0.35), col, _shade(c, 0.8))
+        _bump(nt, bsdf, w.outputs[0], 0.5, 0.06)
+    elif kind == 'hide':                         # a living coat is never one flat colour
+        col = _mix(nt, _noise(nt, v, 2.2, 3.0), _shade(c, 0.86), _shade(c, 1.08))
+    else:
+        return
+    nt.links.new(col, bsdf.inputs['Base Color'])
+
+
+def mat(name, color, rough=0.75, metal=0.0, tex=None):
     m = bpy.data.materials.new(name)
     try:
         m.use_nodes = True
@@ -95,14 +218,20 @@ def mat(name, color, rough=0.75, metal=0.0):
                 bsdf.inputs[key].default_value = 0.15
                 break
     m.diffuse_color = (*color, 1)
+    kind = tex or TEXTURE.get(name)
+    if kind and TEXTURES:
+        try:
+            texture(m, bsdf, kind, color)
+        except Exception as ex:                  # a renamed socket in a new Blender must not stop a film
+            print(f'REEL_WARN texture {name} ({kind}): {ex}', flush=True)
     M[name] = m
     return m
 
 
 def materials():
     M.clear()
-    for name, (color, rough, metal) in PALETTE.items():
-        mat(name, color, rough, metal)
+    for name, spec in PALETTE.items():          # (colour, roughness, metallic[, texture kind])
+        mat(name, *spec)
 
 
 # ───────────────────────── primitives ─────────────────────────

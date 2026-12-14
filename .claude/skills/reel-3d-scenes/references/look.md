@@ -72,9 +72,29 @@ camera side of the subject: it gives the forms their relief.
 
 ## Materials
 
-Colours live in `reelkit.PALETTE` as `(base colour, roughness, metallic)`. A film adds its own before `rk.main()`:
-`rk.PALETTE['jade'] = ((0.1, 0.4, 0.3), 0.4, 0)`. Materials with roughness ≥ 0.8 get low specular so ground and
-cloth do not pick up sky sheen at grazing angles.
+Colours live in `reelkit.PALETTE` as `(base colour, roughness, metallic[, texture kind])`. A film adds its own
+before `rk.main()`: `rk.PALETTE['jade'] = ((0.1, 0.4, 0.3), 0.4, 0, 'marble')`. Materials with roughness >= 0.8 get
+low specular so ground and cloth do not pick up sky sheen at grazing angles.
+
+Surfaces are procedural (no image files, so no licences): `reelkit.TEXTURE` maps a material name to a kind.
+
+| Kind | Looks like | Used by |
+| --- | --- | --- |
+| `marble` | soft clouding, thin darker veins, almost no relief | `marble`, `marble2` |
+| `stone` | strong patches, rough relief | `rock`, `rockdark`, `brick` |
+| `ground` | large lighter and darker patches, fine grain | `sand`, `road`, `grass` |
+| `wood` | grain along the piece | `wood` |
+| `tiles` | rows running down a roof slope | `roof` |
+| `hide` | gentle mottling | `ox` |
+
+- A texture is computed in the object's own space plus a random offset per object: it travels with the object and
+  two copies of one block never match. Do not switch it to world space, or moving pieces slide through their veins.
+- Tune a texture against a wide shot as well as a close one: veins that look right on one block turn a whole temple
+  into wallpaper.
+- `catalog.py` renders a swatch of every textured material (`materials.png`): look at it after changing a kind.
+- `--flat` after `--` renders plain colours, to judge shapes and motion without the surface detail.
+- If a Blender release renames a node socket, the kit prints `REEL_WARN texture …` and falls back to the plain
+  colour for that material instead of stopping the film. Search the render logs for it.
 
 ## Labels (`film.json`)
 

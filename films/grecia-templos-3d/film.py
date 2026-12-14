@@ -100,7 +100,7 @@ def temple_full():
 
 def acropolis():
     """The temple stands on a rock plateau above a plain."""
-    cyl('plateau', 60, 9, (0, 0, -4.5), 'rock', 14, 50)
+    cyl('plateau', 60, 9, (0, 0, -4.5), 'sand', 14, 50)
     ground(1600, -9.0)
     random.seed(7)
     for _ in range(26):
