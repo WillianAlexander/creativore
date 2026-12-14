@@ -1,0 +1,185 @@
+{
+  "contract": "reel.theme/v1",
+  "id": "classical",
+  "version": "1.0.0",
+  "title": "Classical",
+  "description": "Neutral layout with an inscriptional display face (Cinzel) and a humanist sans for reading text and subtitles (Alegreya Sans).",
+  "palette": {
+    "background": "#f5f3ee",
+    "surface": "#ffffff",
+    "text": "#1d1f24",
+    "muted": "#6b7078",
+    "accent": "#2457c5",
+    "accentSoft": "#dfe7f8",
+    "line": "#d6d3cc",
+    "positive": "#1f7a4d",
+    "negative": "#b3362b"
+  },
+  "fonts": [
+    {
+      "family": "Cinzel",
+      "asset": "cinzel",
+      "weight": "400 900",
+      "style": "normal"
+    },
+    {
+      "family": "Alegreya Sans",
+      "asset": "alegreya-sans-medium",
+      "weight": "500",
+      "style": "normal"
+    },
+    {
+      "family": "Alegreya Sans",
+      "asset": "alegreya-sans-bold",
+      "weight": "700",
+      "style": "normal"
+    }
+  ],
+  "typography": {
+    "display": {
+      "family": "Cinzel",
+      "size": 104,
+      "weight": 800,
+      "lineHeight": 1.05,
+      "letterSpacing": -0.02
+    },
+    "heading": {
+      "family": "Cinzel",
+      "size": 64,
+      "weight": 700,
+      "lineHeight": 1.15,
+      "letterSpacing": -0.01
+    },
+    "body": {
+      "family": "Alegreya Sans",
+      "size": 42,
+      "weight": 500,
+      "lineHeight": 1.35
+    },
+    "caption": {
+      "family": "Alegreya Sans",
+      "size": 30,
+      "weight": 500,
+      "lineHeight": 1.3,
+      "letterSpacing": 0.02
+    },
+    "label": {
+      "family": "Cinzel",
+      "size": 26,
+      "weight": 700,
+      "lineHeight": 1.2,
+      "letterSpacing": 0.08,
+      "case": "upper"
+    },
+    "subtitle": {
+      "family": "Alegreya Sans",
+      "size": 46,
+      "weight": 700,
+      "lineHeight": 1.25
+    }
+  },
+  "layout": {
+    "margin": 0.08,
+    "gap": 32,
+    "radius": 18
+  },
+  "subtitles": {
+    "style": "subtitle",
+    "color": "#ffffff",
+    "background": "#1d1f24d9",
+    "bottom": 0.06,
+    "maxWidth": 0.78,
+    "padding": 18
+  },
+  "motion": {
+    "ease": "smooth",
+    "transition": 0.5
+  },
+  "foley": {
+    "whoosh": "soft-whoosh",
+    "tick": "soft-tick",
+    "pop": "soft-pop"
+  },
+  "assets": [
+    {
+      "id": "cinzel",
+      "type": "font",
+      "path": "fonts/Cinzel.ttf",
+      "sha256": "f4d83d34d1f6c741193e4acf4b3dff9531e5a67b6aa65228d00a7db72a4e0f34",
+      "license": {
+        "id": "OFL-1.1",
+        "url": "https://openfontlicense.org"
+      },
+      "source": {
+        "kind": "download",
+        "url": "https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf",
+        "retrievedAt": "2026-12-13T22:14:00Z",
+        "author": "The Cinzel Project Authors"
+      }
+    },
+    {
+      "id": "alegreya-sans-medium",
+      "type": "font",
+      "path": "fonts/AlegreyaSans-Medium.ttf",
+      "sha256": "4b89fe7804fd1485ec2757795a53ffdb66e1206dd56f844c2d72b3c944815b43",
+      "license": {
+        "id": "OFL-1.1",
+        "url": "https://openfontlicense.org"
+      },
+      "source": {
+        "kind": "download",
+        "url": "https://github.com/google/fonts/raw/main/ofl/alegreyasans/AlegreyaSans-Medium.ttf",
+        "retrievedAt": "2026-12-13T22:14:00Z",
+        "author": "The Alegreya Sans Project Authors"
+      }
+    },
+    {
+      "id": "alegreya-sans-bold",
+      "type": "font",
+      "path": "fonts/AlegreyaSans-Bold.ttf",
+      "sha256": "a3055a1893759bdbd7504bb22abc583769e7974c49353176eac0b03792c9fb8e",
+      "license": {
+        "id": "OFL-1.1",
+        "url": "https://openfontlicense.org"
+      },
+      "source": {
+        "kind": "download",
+        "url": "https://github.com/google/fonts/raw/main/ofl/alegreyasans/AlegreyaSans-Bold.ttf",
+        "retrievedAt": "2026-12-13T22:14:00Z",
+        "author": "The Alegreya Sans Project Authors"
+      }
+    },
+    {
+      "id": "cinzel-license",
+      "type": "data",
+      "path": "fonts/OFL-Cinzel.txt",
+      "sha256": "f2b3029aba64c378bf0963b62945eee15e564fe4330b934c8f2eb058282b5e83",
+      "license": {
+        "id": "OFL-1.1"
+      },
+      "source": {
+        "kind": "download",
+        "url": "https://github.com/google/fonts/raw/main/ofl/cinzel/OFL.txt",
+        "retrievedAt": "2026-12-13T22:14:00Z"
+      }
+    },
+    {
+      "id": "alegreya-sans-license",
+      "type": "data",
+      "path": "fonts/OFL-AlegreyaSans.txt",
+      "sha256": "0677891e6a143f297350d260ad766ad33bfc18ed5fa4f213acf648d6b597ec1a",
+      "license": {
+        "id": "OFL-1.1"
+      },
+      "source": {
+        "kind": "download",
+        "url": "https://github.com/google/fonts/raw/main/ofl/alegreyasans/OFL.txt",
+        "retrievedAt": "2026-12-13T22:14:00Z"
+      }
+    }
+  ],
+  "license": {
+    "id": "MIT"
+  },
+  "author": "Reel Engine"
+}
