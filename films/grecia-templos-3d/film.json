@@ -1,0 +1,59 @@
+{
+  "project": {
+    "id": "grecia-templos-3d",
+    "title": "Cómo levantaban los grandes edificios en la antigua Grecia",
+    "description": "Película 3D procedural (Blender headless) sobre la construcción de un templo griego.",
+    "language": "es-ES",
+    "output": { "width": 1920, "height": 1080, "fps": 24 },
+    "theme": "classical",
+    "voice": { "provider": "edge", "voice": "es-ES-AlvaroNeural", "fallback": "none" },
+    "subtitles": { "burnIn": true, "srt": true, "maxRows": 2 },
+    "timing": { "sectionLead": 1, "lineGap": 0.5, "sectionTail": 0.8, "endHold": 1 },
+    "sections": [
+      { "id": "intro", "title": "Introducción" },
+      { "id": "piedra", "title": "De la cantera a la obra" },
+      { "id": "izado", "title": "Levantar la piedra" },
+      { "id": "ensamble", "title": "Unir sin mortero" },
+      { "id": "dato", "title": "Un dato" }
+    ],
+    "narration": [
+      { "id": "i1", "section": "intro", "text": "Sin motores ni cemento, los griegos levantaron templos que siguen en pie." },
+      { "id": "i2", "section": "intro", "text": "¿Cómo lo hicieron?" },
+      { "id": "p1", "section": "piedra", "text": "Todo empezaba en la cantera. El mármol del Partenón venía del monte Pentélico, a dieciséis kilómetros." },
+      { "id": "p2", "section": "piedra", "text": "Los bloques viajaban en carretas tiradas por bueyes." },
+      { "id": "p3", "section": "piedra", "text": "En la obra, cada pieza se tallaba a medida." },
+      { "id": "z1", "section": "izado", "text": "El paso decisivo era levantar la piedra." },
+      { "id": "z2", "section": "izado", "text": "Desde finales del siglo sexto antes de Cristo, los griegos usaban grúas con poleas y tornos." },
+      { "id": "z3", "section": "izado", "text": "Cuerdas y pinzas de hierro sujetaban cada bloque." },
+      { "id": "e1", "section": "ensamble", "text": "No usaban mortero: las piedras encajaban casi sin dejar junta." },
+      { "id": "e2", "section": "ensamble", "text": "Grapas de hierro selladas con plomo las mantenían unidas." },
+      { "id": "e3", "section": "ensamble", "text": "Y las columnas se armaban apilando tambores de piedra." },
+      { "id": "d1", "section": "dato", "text": "Así, el Partenón se levantó en apenas nueve años." },
+      { "id": "d2", "section": "dato", "text": "Casi veinticinco siglos después, sigue en pie." }
+    ]
+  },
+  "labels": {
+    "display": "themes/classical/fonts/Cinzel.ttf",
+    "text": "themes/classical/fonts/AlegreyaSans-Medium.ttf"
+  },
+  "sections": {
+    "intro": [
+      { "shot": "temple_intro", "label": { "style": "title", "kicker": "INGENIERÍA ANTIGUA", "title": ["Cómo se levantaba", "un templo griego"], "appear": 0.5 } }
+    ],
+    "piedra": [
+      { "shot": "quarry", "label": { "kicker": "ETAPA 1 DE 5", "title": "Cantera", "sub": "Mármol del monte Pentélico, a 16 km de Atenas", "appear": 0.6 } },
+      { "shot": "transport", "cut": { "line": "p2", "offset": -0.25 }, "label": { "kicker": "ETAPA 2 DE 5", "title": "Transporte", "sub": "Carretas tiradas por bueyes" } },
+      { "shot": "carve", "cut": { "line": "p3", "offset": -0.25 }, "label": { "kicker": "ETAPA 3 DE 5", "title": "Tallado", "sub": "Cada pieza se ajusta en la obra" } }
+    ],
+    "izado": [
+      { "shot": "crane", "label": { "kicker": "ETAPA 4 DE 5", "title": "Izado", "sub": "Grúas con poleas y tornos, desde fines del siglo VI a. C.", "appear": 0.6 } }
+    ],
+    "ensamble": [
+      { "shot": "joint", "label": { "kicker": "ETAPA 5 DE 5", "title": "Ensamble", "sub": "Sin mortero: grapas de hierro selladas con plomo", "appear": 0.6 } },
+      { "shot": "stack", "cut": { "line": "e3", "offset": -0.25 }, "label": { "kicker": "ETAPA 5 DE 5", "title": "Ensamble", "sub": "Columnas: tambores de piedra apilados" } }
+    ],
+    "dato": [
+      { "shot": "temple_final", "label": { "style": "stat", "title": "9 años", "kicker": "para levantar el Partenón", "sub": "Estructura: 447–438 a. C.", "appearAt": { "line": "d1", "offset": 0.9 }, "hold": true } }
+    ]
+  }
+}
